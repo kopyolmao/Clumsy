@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.kopyolmao.clumsy.R
+import com.kopyolmao.clumsy.vpn.formatSeconds
 
 /**
  * Floating play/pause control. Lives in the foreground service, so it stays on screen
@@ -97,22 +98,20 @@ class OverlayController(
             }
     }
 
-    fun render(running: Boolean, filtering: Boolean, paused: Boolean, remainingSeconds: Int) {
+    fun render(running: Boolean, filtering: Boolean, remainingSeconds: Float) {
         main.post {
             val toggle = button ?: return@post
             val seconds = badge ?: return@post
-            val pauseIcon = filtering || paused
-            toggle.setImageResource(if (pauseIcon) R.drawable.ic_pause else R.drawable.ic_play)
+            toggle.setImageResource(if (filtering) R.drawable.ic_pause else R.drawable.ic_play)
             toggle.contentDescription = context.getString(
-                when {
-                    paused -> R.string.overlay_resume
-                    filtering -> R.string.overlay_pause
-                    else -> R.string.overlay_start
-                },
+                if (filtering) R.string.overlay_pause else R.string.overlay_start,
             )
-            if (paused) {
+            if (filtering) {
                 seconds.visibility = View.VISIBLE
-                seconds.text = context.getString(R.string.overlay_seconds, remainingSeconds)
+                seconds.text = context.getString(
+                    R.string.overlay_seconds,
+                    formatSeconds(remainingSeconds),
+                )
             } else {
                 seconds.visibility = View.GONE
             }

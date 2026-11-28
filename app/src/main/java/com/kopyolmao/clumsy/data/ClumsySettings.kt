@@ -8,15 +8,16 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private const val DEFAULT_CLIENT_LOSS = 10
 private const val DEFAULT_SERVER_LOSS = 10
-private const val DEFAULT_RESUME_DELAY = 10
+private const val DEFAULT_RESUME_DELAY = 10f
 
 data class ClumsyConfig(
     val clientLossPercent: Int = DEFAULT_CLIENT_LOSS,
     val serverLossPercent: Int = DEFAULT_SERVER_LOSS,
-    val resumeDelaySeconds: Int = DEFAULT_RESUME_DELAY,
+    val resumeDelaySeconds: Float = DEFAULT_RESUME_DELAY,
 ) {
     companion object {
-        const val MAX_RESUME_DELAY = 300
+        const val MAX_RESUME_DELAY = 300f
+        const val MIN_RESUME_DELAY = 0.1f
     }
 }
 
@@ -40,16 +41,31 @@ object ClumsySettings {
         _config.value = ClumsyConfig(
             clientLossPercent = stored.getInt(KEY_CLIENT, DEFAULT_CLIENT_LOSS),
             serverLossPercent = stored.getInt(KEY_SERVER, DEFAULT_SERVER_LOSS),
-            resumeDelaySeconds = stored.getInt(KEY_DELAY, DEFAULT_RESUME_DELAY),
+            resumeDelaySeconds = readDelay(stored),
         )
     }
+
+    /** Older builds stored the delay as an Int; accept both without crashing. */
+    private fun readDelay(stored: SharedPreferences): Float =
+        when (val value = stored.all[KEY_DELAY]) {
+            is Float -> value
+            is Int -> value.toFloat()
+            is Long -> value.toFloat()
+            else -> DEFAULT_RESUME_DELAY
+        }
 
     fun updateClientLoss(percent: Int) = update { it.copy(clientLossPercent = percent.coerceIn(0, 100)) }
 
     fun updateServerLoss(percent: Int) = update { it.copy(serverLossPercent = percent.coerceIn(0, 100)) }
 
-    fun updateResumeDelay(seconds: Int) =
-        update { it.copy(resumeDelaySeconds = seconds.coerceIn(1, ClumsyConfig.MAX_RESUME_DELAY)) }
+    fun updateResumeDelay(seconds: Float) = update {
+        it.copy(
+            resumeDelaySeconds = seconds.coerceIn(
+                ClumsyConfig.MIN_RESUME_DELAY,
+                ClumsyConfig.MAX_RESUME_DELAY,
+            ),
+        )
+    }
 
     private fun update(transform: (ClumsyConfig) -> ClumsyConfig) {
         val updated = transform(_config.value)
@@ -57,7 +73,7 @@ object ClumsySettings {
         prefs?.edit()
             ?.putInt(KEY_CLIENT, updated.clientLossPercent)
             ?.putInt(KEY_SERVER, updated.serverLossPercent)
-            ?.putInt(KEY_DELAY, updated.resumeDelaySeconds)
+            ?.putFloat(KEY_DELAY, updated.resumeDelaySeconds)
             ?.apply()
     }
 }

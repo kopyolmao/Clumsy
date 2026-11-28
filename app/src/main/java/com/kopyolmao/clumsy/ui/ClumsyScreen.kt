@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -35,14 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.kopyolmao.clumsy.R
 import com.kopyolmao.clumsy.data.ClumsySettings
 import com.kopyolmao.clumsy.vpn.ClumsyRuntime
 import com.kopyolmao.clumsy.vpn.ClumsyVpnService
+import com.kopyolmao.clumsy.vpn.formatSeconds
 import kotlin.math.roundToInt
 
 @Composable
@@ -51,7 +52,7 @@ fun ClumsyScreen() {
     val config by ClumsySettings.config.collectAsState()
     val runtime by ClumsyRuntime.state.collectAsState()
     var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var delayText by remember { mutableStateOf(config.resumeDelaySeconds.toString()) }
+    var delayText by remember { mutableStateOf(formatDelayInput(config.resumeDelaySeconds)) }
 
     val overlayPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -102,7 +103,6 @@ fun ClumsyScreen() {
             colors = CardDefaults.cardColors(
                 containerColor = when {
                     runtime.error != null -> MaterialTheme.colorScheme.errorContainer
-                    runtime.paused -> MaterialTheme.colorScheme.tertiaryContainer
                     runtime.filtering -> MaterialTheme.colorScheme.primaryContainer
                     runtime.running -> MaterialTheme.colorScheme.surfaceVariant
                     else -> MaterialTheme.colorScheme.surfaceVariant
@@ -113,14 +113,11 @@ fun ClumsyScreen() {
                 Text(
                     text = when {
                         runtime.error != null -> stringResource(R.string.status_error, runtime.error!!)
-                        runtime.paused -> stringResource(
-                            R.string.status_paused,
-                            runtime.remainingSeconds,
-                        )
                         runtime.filtering -> stringResource(
                             R.string.status_filtering,
                             config.clientLossPercent,
                             config.serverLossPercent,
+                            formatSeconds(runtime.remainingSeconds),
                         )
                         runtime.running -> stringResource(R.string.status_running)
                         else -> stringResource(R.string.status_stopped)
@@ -139,36 +136,13 @@ fun ClumsyScreen() {
                         ),
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { ClumsyVpnService.togglePause(context) },
-                    enabled = runtime.running,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            if (runtime.filtering || runtime.paused) {
-                                R.drawable.ic_pause
-                            } else {
-                                R.drawable.ic_play
-                            },
-                        ),
-                        contentDescription = null,
-                    )
-                    Spacer(Modifier.width(8.dp))
+                if (runtime.running) {
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        stringResource(
-                            if (runtime.filtering) R.string.pause_action else R.string.resume_action,
-                        ),
+                        text = stringResource(R.string.floating_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (runtime.paused) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "${runtime.remainingSeconds} s",
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
                 }
             }
         }
@@ -226,16 +200,17 @@ fun ClumsyScreen() {
             OutlinedTextField(
                 value = delayText,
                 onValueChange = { input ->
-                    if (input.length <= 3 && input.all { it.isDigit() }) {
+                    if (input.matches(DELAY_INPUT)) {
                         delayText = input
-                        input.toIntOrNull()?.let {
-                            if (it in 1..300) ClumsySettings.updateResumeDelay(it)
+                        input.replace(',', '.').toFloatOrNull()?.let {
+                            if (it in 0.1f..300f) ClumsySettings.updateResumeDelay(it)
                         }
                     }
                 },
                 label = { Text(stringResource(R.string.resume_delay_hint)) },
                 singleLine = true,
-                supportingText = { Text("1 – 300") },
+                supportingText = { Text("0.1 – 300 s") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.width(180.dp),
             )
         }
@@ -274,3 +249,8 @@ private fun overlayPermissionIntent(context: android.content.Context): Intent =
     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).setData(
         android.net.Uri.parse("package:${context.packageName}"),
     )
+
+private val DELAY_INPUT = Regex("""^\d{0,3}([.,]\d{0,2})?""")
+
+private fun formatDelayInput(value: Float): String =
+    if (value == value.toInt().toFloat()) value.toInt().toString() else value.toString()

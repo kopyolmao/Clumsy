@@ -17,21 +17,21 @@
 <resources>
     <string name="app_name">Clumsy</string>
 
-    <string name="screen_subtitle">Press Play to start dropping packets. Pause runs the countdown
-        back to normal traffic.</string>
+    <string name="screen_subtitle">Press Play on the floating button to drop packets for the
+        configured duration. Pause skips the countdown.</string>
     <string name="status_stopped">VPN off</string>
     <string name="status_running">Running · no packet loss</string>
-    <string name="status_filtering">Dropping %1$d%% client / %2$d%% server</string>
-    <string name="status_paused">Paused · normal traffic in %1$d s</string>
+    <string name="status_filtering">Dropping %1$d%% client / %2$d%% server · %3$s s left</string>
     <string name="status_error">Error: %1$s</string>
     <string name="start_vpn">Start Clumsy</string>
     <string name="stop_vpn">Stop Clumsy</string>
     <string name="pause_action">Pause</string>
     <string name="resume_action">Play</string>
+    <string name="floating_hint">Use the floating Play button to start packet loss. Pause skips the countdown.</string>
     <string name="client_loss">Client-side packet loss</string>
     <string name="server_loss">Server-side packet loss</string>
     <string name="loss_value">%1$d%%</string>
-    <string name="resume_delay">Resume delay</string>
+    <string name="resume_delay">Loss duration</string>
     <string name="resume_delay_hint">Seconds</string>
     <string name="overlay_permission_title">Floating control</string>
     <string name="overlay_permission_body">Allow drawing over other apps to keep the play/pause button

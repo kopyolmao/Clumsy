@@ -7,13 +7,14 @@ background.
 ## Features
 
 - Client-side (outbound) and server-side (inbound) packet-loss sliders, 0–100 %.
-- Configurable resume delay in seconds.
+- Configurable loss duration in seconds, decimals included (for example `1.8`).
 - Play/pause overlay button on top of other apps (`SYSTEM_ALERT_WINDOW`), hosted by a
-  foreground `VpnService`.
-- Turning the VPN on applies no loss. Press **Play** to start dropping packets.
-- Pressing **Pause** stops the loss and starts the countdown; traffic is held during the
-  countdown. At zero the app returns to normal, loss-free traffic and the overlay switches
-  back to the Play icon. Remaining seconds are shown in a bordered badge next to the button.
+  foreground `VpnService`. There is no in-app play button.
+- Turning the VPN on applies no loss. Press **Play** on the floating button to start
+  dropping packets; the countdown starts at the same moment.
+- Pressing **Pause** skips the remaining countdown and returns to normal traffic at once.
+  At zero the loss stops automatically and the overlay switches back to the Play icon.
+  Remaining seconds are shown in a bordered badge next to the button.
 - No root, no native libraries, no external VPN server: a small userspace IPv4 TCP/UDP
   stack forwards traffic over protected sockets.
 

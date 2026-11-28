@@ -40,13 +40,4 @@ class TrafficGateTest {
             assertFalse(gate.allowInbound())
         }
     }
-
-    @Test
-    fun pauseDropsBothDirections() {
-        gate.paused = true
-        repeat(100) {
-            assertFalse(gate.allowOutbound())
-            assertFalse(gate.allowInbound())
-        }
-    }
 }

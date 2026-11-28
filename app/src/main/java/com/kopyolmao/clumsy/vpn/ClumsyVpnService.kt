@@ -14,7 +14,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.kopyolmao.clumsy.MainActivity
+import com.kopyolmao.clumsy.ui.MainActivity
 import com.kopyolmao.clumsy.R
 import com.kopyolmao.clumsy.data.ClumsySettings
 import com.kopyolmao.clumsy.overlay.OverlayController

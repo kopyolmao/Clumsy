@@ -41,7 +41,7 @@
     <string name="overlay_start">Start packet loss</string>
     <string name="overlay_pause">Pause packet loss</string>
     <string name="overlay_resume">Return to normal traffic</string>
-    <string name="overlay_seconds">%1$d s</string>
+    <string name="overlay_seconds">%1$s s</string>
     <string name="vpn_permission_denied">VPN permission denied</string>
     <string name="overlay_permission_required">Grant overlay permission first</string>
     <string name="notification_channel">Clumsy tunnel</string>

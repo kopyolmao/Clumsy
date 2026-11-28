@@ -26,12 +26,24 @@ android {
     namespace = "com.kopyolmao.clumsy"
     compileSdk = 37
 
+    signingConfigs {
+        val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
+        if (!keystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.kopyolmao.clumsy"
         minSdk = 24
         targetSdk = 37
         versionCode = 4
-        versionName = "1.0.3"
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "com.kopyolmao.clumsy.HiltTestRunner"
         vectorDrawables {
@@ -42,8 +54,9 @@ android {
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            // CI artifact is installable; replace with a private keystore before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use the CI release key when present; fall back to debug for local builds.
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

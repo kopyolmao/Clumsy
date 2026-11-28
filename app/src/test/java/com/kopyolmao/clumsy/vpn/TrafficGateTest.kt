@@ -29,6 +29,20 @@ class TrafficGateTest {
     }
 
     @Test
+    fun nonDropModeIgnoresLossPercentages() {
+        gate.apply {
+            mode = com.kopyolmao.clumsy.data.EffectMode.LAG
+            filtering = true
+            clientLossPercent = 100
+            serverLossPercent = 100
+        }
+        repeat(100) {
+            assertTrue(gate.allowOutbound())
+            assertTrue(gate.allowInbound())
+        }
+    }
+
+    @Test
     fun clientBlockOnlyDropsOutbound() {
         gate.blockClient = true
         repeat(100) {

@@ -13,18 +13,37 @@ private const val DEFAULT_CLIENT_LOSS = 10
 private const val DEFAULT_SERVER_LOSS = 10
 private const val DEFAULT_RESUME_DELAY = 10f
 
+enum class EffectMode {
+    DROP,
+    LAG,
+    THROTTLE,
+    REORDER,
+    DUPLICATE,
+    TAMPER,
+}
+
 data class ClumsyProfile(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "Config",
+    val mode: EffectMode = EffectMode.DROP,
     val clientLossPercent: Int = DEFAULT_CLIENT_LOSS,
     val serverLossPercent: Int = DEFAULT_SERVER_LOSS,
     val resumeDelaySeconds: Float = DEFAULT_RESUME_DELAY,
     val deleteClientAfterTimer: Boolean = false,
     val showInOverlay: Boolean = true,
+    val lagMs: Int = 200,
+    val throttleKbps: Int = 128,
+    val reorderPercent: Int = 10,
+    val duplicatePercent: Int = 10,
+    val tamperPercent: Int = 10,
 ) {
     companion object {
         const val MAX_RESUME_DELAY = 300f
         const val MIN_RESUME_DELAY = 0.1f
+        const val MIN_LAG_MS = 10
+        const val MAX_LAG_MS = 2_000
+        const val MIN_THROTTLE_KBPS = 8
+        const val MAX_THROTTLE_KBPS = 8_192
     }
 }
 
@@ -75,11 +94,17 @@ object ClumsySettings {
         val base = name?.trim().takeUnless { it.isNullOrEmpty() } ?: "Config ${current.profiles.size + 1}"
         val created = ClumsyProfile(
             name = uniqueName(base, current.profiles),
+            mode = current.active.mode,
             clientLossPercent = current.active.clientLossPercent,
             serverLossPercent = current.active.serverLossPercent,
             resumeDelaySeconds = current.active.resumeDelaySeconds,
             deleteClientAfterTimer = current.active.deleteClientAfterTimer,
             showInOverlay = true,
+            lagMs = current.active.lagMs,
+            throttleKbps = current.active.throttleKbps,
+            reorderPercent = current.active.reorderPercent,
+            duplicatePercent = current.active.duplicatePercent,
+            tamperPercent = current.active.tamperPercent,
         )
         update(current.copy(profiles = current.profiles + created, activeId = created.id))
     }
@@ -122,6 +147,14 @@ object ClumsySettings {
                     ClumsyProfile.MIN_RESUME_DELAY,
                     ClumsyProfile.MAX_RESUME_DELAY,
                 ),
+                lagMs = it.lagMs.coerceIn(ClumsyProfile.MIN_LAG_MS, ClumsyProfile.MAX_LAG_MS),
+                throttleKbps = it.throttleKbps.coerceIn(
+                    ClumsyProfile.MIN_THROTTLE_KBPS,
+                    ClumsyProfile.MAX_THROTTLE_KBPS,
+                ),
+                reorderPercent = it.reorderPercent.coerceIn(0, 100),
+                duplicatePercent = it.duplicatePercent.coerceIn(0, 100),
+                tamperPercent = it.tamperPercent.coerceIn(0, 100),
             )
         }
         update(
@@ -141,11 +174,17 @@ object ClumsySettings {
                 JSONObject()
                     .put("id", profile.id)
                     .put("name", profile.name)
+                    .put("mode", profile.mode.name)
                     .put("clientLossPercent", profile.clientLossPercent)
                     .put("serverLossPercent", profile.serverLossPercent)
                     .put("resumeDelaySeconds", profile.resumeDelaySeconds.toDouble())
                     .put("deleteClientAfterTimer", profile.deleteClientAfterTimer)
-                    .put("showInOverlay", profile.showInOverlay),
+                    .put("showInOverlay", profile.showInOverlay)
+                    .put("lagMs", profile.lagMs)
+                    .put("throttleKbps", profile.throttleKbps)
+                    .put("reorderPercent", profile.reorderPercent)
+                    .put("duplicatePercent", profile.duplicatePercent)
+                    .put("tamperPercent", profile.tamperPercent),
             )
         }
         return JSONObject()
@@ -184,6 +223,9 @@ object ClumsySettings {
             profiles += ClumsyProfile(
                 id = id,
                 name = item.optString("name").trim().ifEmpty { "Config ${profiles.size + 1}" },
+                mode = runCatching {
+                    EffectMode.valueOf(item.optString("mode", EffectMode.DROP.name))
+                }.getOrDefault(EffectMode.DROP),
                 clientLossPercent = item.optInt("clientLossPercent", DEFAULT_CLIENT_LOSS).coerceIn(0, 100),
                 serverLossPercent = item.optInt("serverLossPercent", DEFAULT_SERVER_LOSS).coerceIn(0, 100),
                 resumeDelaySeconds = item.optDouble("resumeDelaySeconds", DEFAULT_RESUME_DELAY.toDouble())
@@ -191,6 +233,15 @@ object ClumsySettings {
                     .coerceIn(ClumsyProfile.MIN_RESUME_DELAY, ClumsyProfile.MAX_RESUME_DELAY),
                 deleteClientAfterTimer = item.optBoolean("deleteClientAfterTimer", false),
                 showInOverlay = item.optBoolean("showInOverlay", true),
+                lagMs = item.optInt("lagMs", 200)
+                    .coerceIn(ClumsyProfile.MIN_LAG_MS, ClumsyProfile.MAX_LAG_MS),
+                throttleKbps = item.optInt("throttleKbps", 128).coerceIn(
+                    ClumsyProfile.MIN_THROTTLE_KBPS,
+                    ClumsyProfile.MAX_THROTTLE_KBPS,
+                ),
+                reorderPercent = item.optInt("reorderPercent", 10).coerceIn(0, 100),
+                duplicatePercent = item.optInt("duplicatePercent", 10).coerceIn(0, 100),
+                tamperPercent = item.optInt("tamperPercent", 10).coerceIn(0, 100),
             )
         }
         if (profiles.isEmpty()) error("No valid profiles")

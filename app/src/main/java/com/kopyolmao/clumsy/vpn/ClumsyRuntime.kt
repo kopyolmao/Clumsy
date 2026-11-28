@@ -1,19 +1,38 @@
 package com.kopyolmao.clumsy.vpn
 
+import com.kopyolmao.clumsy.data.EffectMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 import java.util.concurrent.ThreadLocalRandom
 
-/** Probabilistic packet gate. Idle passes traffic untouched; filtering drops per slider. */
+/** Probabilistic packet gate. Idle passes traffic untouched; filtering drops per mode. */
 class TrafficGate {
+
+    @Volatile
+    var mode: EffectMode = EffectMode.DROP
 
     @Volatile
     var clientLossPercent: Int = 0
 
     @Volatile
     var serverLossPercent: Int = 0
+
+    @Volatile
+    var lagMs: Int = 200
+
+    @Volatile
+    var throttleKbps: Int = 128
+
+    @Volatile
+    var reorderPercent: Int = 10
+
+    @Volatile
+    var duplicatePercent: Int = 10
+
+    @Volatile
+    var tamperPercent: Int = 10
 
     /** Loss simulation. Off until the user presses Play; turns off when the timer ends. */
     @Volatile
@@ -24,10 +43,16 @@ class TrafficGate {
     var blockClient: Boolean = false
 
     fun allowOutbound(): Boolean =
-        !blockClient && (!filtering || ThreadLocalRandom.current().nextInt(100) >= clientLossPercent)
+        !blockClient && (
+            !filtering ||
+                mode != EffectMode.DROP ||
+                ThreadLocalRandom.current().nextInt(100) >= clientLossPercent
+            )
 
     fun allowInbound(): Boolean =
-        !filtering || ThreadLocalRandom.current().nextInt(100) >= serverLossPercent
+        !filtering ||
+            mode != EffectMode.DROP ||
+            ThreadLocalRandom.current().nextInt(100) >= serverLossPercent
 }
 
 data class ClumsyRuntimeState(

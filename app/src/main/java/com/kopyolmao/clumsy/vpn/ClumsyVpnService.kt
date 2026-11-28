@@ -96,8 +96,7 @@ class ClumsyVpnService : VpnService() {
         scope.launch {
             try {
                 val profile = ClumsySettings.activeProfile
-                ClumsyRuntime.gate.clientLossPercent = profile.clientLossPercent
-                ClumsyRuntime.gate.serverLossPercent = profile.serverLossPercent
+                applyProfileToGate(profile)
                 ClumsyRuntime.gate.filtering = false
                 ClumsyRuntime.gate.blockClient = false
 
@@ -169,11 +168,21 @@ class ClumsyVpnService : VpnService() {
         settingsJob?.cancel()
         settingsJob = scope.launch {
             ClumsySettings.state.collect { configs ->
-                ClumsyRuntime.gate.clientLossPercent = configs.active.clientLossPercent
-                ClumsyRuntime.gate.serverLossPercent = configs.active.serverLossPercent
+                applyProfileToGate(configs.active)
                 render()
             }
         }
+    }
+
+    private fun applyProfileToGate(profile: ClumsyProfile) {
+        ClumsyRuntime.gate.mode = profile.mode
+        ClumsyRuntime.gate.clientLossPercent = profile.clientLossPercent
+        ClumsyRuntime.gate.serverLossPercent = profile.serverLossPercent
+        ClumsyRuntime.gate.lagMs = profile.lagMs
+        ClumsyRuntime.gate.throttleKbps = profile.throttleKbps
+        ClumsyRuntime.gate.reorderPercent = profile.reorderPercent
+        ClumsyRuntime.gate.duplicatePercent = profile.duplicatePercent
+        ClumsyRuntime.gate.tamperPercent = profile.tamperPercent
     }
 
     private fun watchUiSettings() {
@@ -205,8 +214,7 @@ class ClumsyVpnService : VpnService() {
 
         val profile = configs.profiles.firstOrNull { it.id == profileId } ?: return
         if (profile.id != selected.id) ClumsySettings.selectProfile(profile.id)
-        ClumsyRuntime.gate.clientLossPercent = profile.clientLossPercent
-        ClumsyRuntime.gate.serverLossPercent = profile.serverLossPercent
+        applyProfileToGate(profile)
         startFiltering(profile)
     }
 
@@ -312,13 +320,10 @@ class ClumsyVpnService : VpnService() {
 
     private fun buildNotification(): Notification {
         val state = ClumsyRuntime.state.value
-        val config = ClumsySettings.activeProfile
         val text = when {
             state.blockingClient -> getString(R.string.status_blocking_client)
             state.filtering -> getString(
                 R.string.status_filtering,
-                config.clientLossPercent,
-                config.serverLossPercent,
                 formatSeconds(state.remainingSeconds),
             )
             state.running -> getString(R.string.status_running)

@@ -21,7 +21,7 @@
         configured duration. Pause skips the countdown.</string>
     <string name="status_stopped">VPN off</string>
     <string name="status_running">Running · no packet loss</string>
-    <string name="status_filtering">Dropping %1$d%% client / %2$d%% server · %3$s s left</string>
+    <string name="status_filtering">Simulation running · %1$s s left</string>
     <string name="status_blocking_client">Client packets deleted · press Pause to restore</string>
     <string name="status_error">Error: %1$s</string>
     <string name="start_vpn">Start Clumsy</string>
@@ -78,6 +78,22 @@
     <string name="client_loss">Client-side packet loss</string>
     <string name="server_loss">Server-side packet loss</string>
     <string name="loss_value">%1$d%%</string>
+    <string name="effect_mode">Effect</string>
+    <string name="effect_mode_hint">One effect per config, applied in both directions while the
+        simulation runs.</string>
+    <string name="mode_drop">Drop</string>
+    <string name="mode_lag">Lag</string>
+    <string name="mode_throttle">Throttle</string>
+    <string name="mode_reorder">Out of order</string>
+    <string name="mode_duplicate">Duplicate</string>
+    <string name="mode_tamper">Tamper</string>
+    <string name="effect_lag">Delay</string>
+    <string name="effect_throttle">Bandwidth</string>
+    <string name="effect_reorder">Reorder chance</string>
+    <string name="effect_duplicate">Duplicate chance</string>
+    <string name="effect_tamper">Tamper chance</string>
+    <string name="unit_ms">ms</string>
+    <string name="unit_kbps">KB/s</string>
     <string name="resume_delay">Loss duration</string>
     <string name="resume_delay_hint">Seconds</string>
     <string name="overlay_permission_title">Floating control</string>

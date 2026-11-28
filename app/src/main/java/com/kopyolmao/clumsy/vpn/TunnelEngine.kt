@@ -4,6 +4,7 @@ package com.kopyolmao.clumsy.vpn
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import com.kopyolmao.clumsy.data.EffectMode
 import com.kopyolmao.clumsy.vpn.net.Ipv4Header
 import com.kopyolmao.clumsy.vpn.net.PROTO_TCP
 import com.kopyolmao.clumsy.vpn.net.PROTO_UDP
@@ -24,6 +25,8 @@ import java.io.FileOutputStream
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -46,6 +49,13 @@ class TunnelEngine(
     private val ioDispatcher = executor.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val directClient = DirectClient(protector)
+
+    private val delayExecutor: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "clumsy-delay").apply { isDaemon = true }
+        }
+    private val throttle = TokenBucket()
+    private val delayedPackets = AtomicInteger()
 
     private val tcpSessions = ConcurrentHashMap<SessionKey, TcpSession>()
     private val udpSessions = ConcurrentHashMap<SessionKey, UdpSession>()
@@ -70,6 +80,7 @@ class TunnelEngine(
         scope.cancel()
         readerThread?.interrupt()
         writerThread?.interrupt()
+        delayExecutor.shutdownNow()
         executor.shutdownNow()
         runCatching { tunInterface.close() }
     }
@@ -83,7 +94,7 @@ class TunnelEngine(
                 if (length <= 0) continue
                 // Client-side loss: packets leave the app but never reach the network.
                 if (!gate.allowOutbound()) continue
-                dispatch(buffer, length)
+                applyOutboundEffects(buffer, length)
             }
         } catch (e: Exception) {
             if (running.get()) Log.w(TAG, "TUN read stopped: ${e.message}")
@@ -162,6 +173,64 @@ class TunnelEngine(
         session.send(buffer.copyOfRange(payloadOffset, payloadOffset + payloadLength))
     }
 
+    private fun applyOutboundEffects(buffer: ByteArray, length: Int) {
+        if (!gate.filtering) {
+            dispatch(buffer, length)
+            return
+        }
+        when (gate.mode) {
+            EffectMode.LAG -> scheduleDispatch(buffer, length, gate.lagMs)
+            EffectMode.REORDER -> {
+                if (chance(gate.reorderPercent)) {
+                    scheduleDispatch(buffer, length, 50 + ThreadLocalRandom.current().nextInt(200))
+                } else {
+                    dispatch(buffer, length)
+                }
+            }
+            EffectMode.DUPLICATE -> {
+                dispatch(buffer, length)
+                if (chance(gate.duplicatePercent)) scheduleDispatch(buffer, length, 15)
+            }
+            EffectMode.TAMPER -> {
+                val copy = buffer.copyOf(length)
+                tamper(copy)
+                dispatch(copy, length)
+            }
+            EffectMode.THROTTLE -> {
+                throttle.await(length, gate.throttleKbps)
+                dispatch(buffer, length)
+            }
+            EffectMode.DROP -> dispatch(buffer, length)
+        }
+    }
+
+    private fun scheduleDispatch(buffer: ByteArray, length: Int, delayMs: Int) {
+        if (delayedPackets.get() >= MAX_DELAYED_PACKETS) return
+        val copy = buffer.copyOf(length)
+        delayedPackets.incrementAndGet()
+        delayExecutor.schedule(
+            {
+                try {
+                    if (running.get()) dispatch(copy, length)
+                } finally {
+                    delayedPackets.decrementAndGet()
+                }
+            },
+            delayMs.coerceAtLeast(0).toLong(),
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun tamper(packet: ByteArray) {
+        if (packet.size > Ipv4Header.MIN_SIZE) {
+            val index = packet.size - 1
+            packet[index] = (packet[index].toInt() xor 0x01).toByte()
+        }
+    }
+
+    private fun chance(percent: Int): Boolean =
+        percent > 0 && (percent >= 100 || ThreadLocalRandom.current().nextInt(100) < percent)
+
     private fun sendReset(key: SessionKey, tcp: TcpHeader) {
         val buffer = ByteArray(40)
         val payloadEnd = if (tcp.isSyn) 1 else 0
@@ -183,7 +252,55 @@ class TunnelEngine(
         if (!running.get()) return
         // Server-side loss: packets coming back from the internet never reach the app.
         if (!gate.allowInbound()) return
-        if (!writeQueue.offer(packet.copyOf(length))) {
+        if (!gate.filtering) {
+            enqueueNow(packet, length)
+            return
+        }
+        when (gate.mode) {
+            EffectMode.LAG -> scheduleInbound(packet, length, gate.lagMs)
+            EffectMode.REORDER -> {
+                if (chance(gate.reorderPercent)) {
+                    scheduleInbound(packet, length, 50 + ThreadLocalRandom.current().nextInt(200))
+                } else {
+                    enqueueNow(packet, length)
+                }
+            }
+            EffectMode.DUPLICATE -> {
+                enqueueNow(packet, length)
+                if (chance(gate.duplicatePercent)) scheduleInbound(packet, length, 15)
+            }
+            EffectMode.TAMPER -> {
+                val copy = packet.copyOf(length)
+                tamper(copy)
+                offerWrite(copy)
+            }
+            EffectMode.THROTTLE, EffectMode.DROP -> enqueueNow(packet, length)
+        }
+    }
+
+    private fun enqueueNow(packet: ByteArray, length: Int) {
+        offerWrite(packet.copyOf(length))
+    }
+
+    private fun scheduleInbound(packet: ByteArray, length: Int, delayMs: Int) {
+        if (delayedPackets.get() >= MAX_DELAYED_PACKETS) return
+        val copy = packet.copyOf(length)
+        delayedPackets.incrementAndGet()
+        delayExecutor.schedule(
+            {
+                try {
+                    if (running.get()) offerWrite(copy)
+                } finally {
+                    delayedPackets.decrementAndGet()
+                }
+            },
+            delayMs.coerceAtLeast(0).toLong(),
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun offerWrite(packet: ByteArray) {
+        if (!writeQueue.offer(packet)) {
             Log.w(TAG, "TUN write queue full, dropping a packet")
         }
     }
@@ -193,6 +310,9 @@ class TunnelEngine(
         try {
             while (running.get()) {
                 val packet = writeQueue.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                if (gate.filtering && gate.mode == EffectMode.THROTTLE) {
+                    throttle.await(packet.size, gate.throttleKbps)
+                }
                 output.write(packet)
             }
         } catch (e: Exception) {
@@ -223,5 +343,26 @@ class TunnelEngine(
         const val MAX_UDP_SESSIONS = 128
         const val TCP_IDLE_TIMEOUT_MS = 120_000L
         const val HOUSEKEEPING_INTERVAL_MS = 10_000L
+        const val MAX_DELAYED_PACKETS = 2_048
+    }
+
+    private class TokenBucket {
+        private var nextFreeMs = 0L
+
+        @Synchronized
+        fun await(bytes: Int, kilobytesPerSecond: Int) {
+            if (bytes <= 0 || kilobytesPerSecond <= 0) return
+            val now = SystemClock.elapsedRealtime()
+            if (nextFreeMs < now) nextFreeMs = now
+            nextFreeMs += (bytes * 1_000L) / (kilobytesPerSecond.coerceAtLeast(1) * 1_024L)
+            val wait = nextFreeMs - now
+            if (wait > 0L) {
+                try {
+                    Thread.sleep(wait)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
     }
 }

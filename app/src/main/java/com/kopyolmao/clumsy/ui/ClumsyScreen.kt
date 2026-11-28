@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.kopyolmao.clumsy.R
 import com.kopyolmao.clumsy.data.ClumsyProfile
 import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.data.EffectMode
 import com.kopyolmao.clumsy.data.OverlaySettings
 import com.kopyolmao.clumsy.data.UiSettings
 import com.kopyolmao.clumsy.vpn.ClumsyRuntime
@@ -89,6 +90,7 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
         mutableStateOf(formatDelayInput(profile.resumeDelaySeconds))
     }
     var configMenu by remember { mutableStateOf(false) }
+    var modeMenu by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     var deleteOpen by remember { mutableStateOf(false) }
@@ -194,8 +196,6 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
                         runtime.blockingClient -> stringResource(R.string.status_blocking_client)
                         runtime.filtering -> stringResource(
                             R.string.status_filtering,
-                            profile.clientLossPercent,
-                            profile.serverLossPercent,
                             formatSeconds(runtime.remainingSeconds),
                         )
                         runtime.running -> stringResource(R.string.status_running)
@@ -414,18 +414,104 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
             }
         }
 
-        LossSlider(
-            title = stringResource(R.string.client_loss),
-            percent = profile.clientLossPercent,
-            enabled = canEdit,
-            onChange = { ClumsySettings.updateActive { p -> p.copy(clientLossPercent = it) } },
-        )
-        LossSlider(
-            title = stringResource(R.string.server_loss),
-            percent = profile.serverLossPercent,
-            enabled = canEdit,
-            onChange = { ClumsySettings.updateActive { p -> p.copy(serverLossPercent = it) } },
-        )
+        Column {
+            Text(
+                text = stringResource(R.string.effect_mode),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Box {
+                OutlinedButton(
+                    onClick = { modeMenu = true },
+                    enabled = canEdit,
+                ) {
+                    Text(effectModeLabel(profile.mode))
+                }
+                DropdownMenu(
+                    expanded = modeMenu,
+                    onDismissRequest = { modeMenu = false },
+                ) {
+                    EffectMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = { Text(effectModeLabel(mode)) },
+                            enabled = canEdit,
+                            onClick = {
+                                ClumsySettings.updateActive { p -> p.copy(mode = mode) }
+                                modeMenu = false
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.effect_mode_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        when (profile.mode) {
+            EffectMode.DROP -> {
+                LossSlider(
+                    title = stringResource(R.string.client_loss),
+                    percent = profile.clientLossPercent,
+                    enabled = canEdit,
+                    onChange = { ClumsySettings.updateActive { p -> p.copy(clientLossPercent = it) } },
+                )
+                LossSlider(
+                    title = stringResource(R.string.server_loss),
+                    percent = profile.serverLossPercent,
+                    enabled = canEdit,
+                    onChange = { ClumsySettings.updateActive { p -> p.copy(serverLossPercent = it) } },
+                )
+            }
+
+            EffectMode.LAG -> EffectSlider(
+                title = stringResource(R.string.effect_lag),
+                value = profile.lagMs,
+                range = ClumsyProfile.MIN_LAG_MS.toFloat()..ClumsyProfile.MAX_LAG_MS.toFloat(),
+                unit = stringResource(R.string.unit_ms),
+                enabled = canEdit,
+                onChange = { ClumsySettings.updateActive { p -> p.copy(lagMs = it) } },
+            )
+
+            EffectMode.THROTTLE -> EffectSlider(
+                title = stringResource(R.string.effect_throttle),
+                value = profile.throttleKbps,
+                range = ClumsyProfile.MIN_THROTTLE_KBPS.toFloat()..2_048f,
+                unit = stringResource(R.string.unit_kbps),
+                enabled = canEdit,
+                onChange = { ClumsySettings.updateActive { p -> p.copy(throttleKbps = it) } },
+            )
+
+            EffectMode.REORDER -> EffectSlider(
+                title = stringResource(R.string.effect_reorder),
+                value = profile.reorderPercent,
+                range = 0f..100f,
+                unit = "%",
+                enabled = canEdit,
+                onChange = { ClumsySettings.updateActive { p -> p.copy(reorderPercent = it) } },
+            )
+
+            EffectMode.DUPLICATE -> EffectSlider(
+                title = stringResource(R.string.effect_duplicate),
+                value = profile.duplicatePercent,
+                range = 0f..100f,
+                unit = "%",
+                enabled = canEdit,
+                onChange = { ClumsySettings.updateActive { p -> p.copy(duplicatePercent = it) } },
+            )
+
+            EffectMode.TAMPER -> EffectSlider(
+                title = stringResource(R.string.effect_tamper),
+                value = profile.tamperPercent,
+                range = 0f..100f,
+                unit = "%",
+                enabled = canEdit,
+                onChange = { ClumsySettings.updateActive { p -> p.copy(tamperPercent = it) } },
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -566,6 +652,49 @@ private fun LossSlider(
         )
     }
 }
+
+@Composable
+private fun EffectSlider(
+    title: String,
+    value: Int,
+    range: ClosedFloatingPointRange<Float>,
+    unit: String,
+    enabled: Boolean,
+    onChange: (Int) -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "$value $unit",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.roundToInt()) },
+            enabled = enabled,
+            valueRange = range,
+        )
+    }
+}
+
+@Composable
+private fun effectModeLabel(mode: EffectMode): String = stringResource(
+    when (mode) {
+        EffectMode.DROP -> R.string.mode_drop
+        EffectMode.LAG -> R.string.mode_lag
+        EffectMode.THROTTLE -> R.string.mode_throttle
+        EffectMode.REORDER -> R.string.mode_reorder
+        EffectMode.DUPLICATE -> R.string.mode_duplicate
+        EffectMode.TAMPER -> R.string.mode_tamper
+    },
+)
 
 private fun overlayPermissionIntent(context: android.content.Context): Intent =
     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).setData(

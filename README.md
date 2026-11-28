@@ -12,6 +12,8 @@ background.
 - Configurable loss duration in seconds, decimals included (for example `1.8`).
 - Optional **Delete client packets after timer**: when the countdown ends, all outbound
   traffic is blocked until Pause is pressed.
+- Per-config effect: **Drop**, **Lag**, **Throttle**, **Out of order**, **Duplicate**, **Tamper**.
+  Drop uses the client/server loss sliders; the other modes use their own slider.
 - Up to five configs. Each gets its own rectangular floating button with the config name;
   per-config toggle controls whether it appears in the floating controls.
   Hold a button to drag it, release to save its position. Only one config can run at a time.
@@ -45,6 +47,17 @@ background.
 ```
 
 GitHub Actions builds the APK and runs local/instrumented tests.
+
+## Effect semantics
+
+- **Drop**: packets are discarded permanently. TCP may recover through retransmission;
+  UDP datagrams are gone.
+- **Lag**: packets are held for the configured delay, then forwarded.
+- **Throttle**: packets are paced to the configured KB/s in both directions.
+- **Out of order**: a percentage of packets is delayed by a random amount, so they overtake
+  later packets.
+- **Duplicate**: a copy of the selected percentage of packets is sent.
+- **Tamper**: the last byte of the selected percentage of packets is flipped.
 
 ## Limits
 

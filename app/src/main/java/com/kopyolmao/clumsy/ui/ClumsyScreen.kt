@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,15 +17,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,9 +44,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.kopyolmao.clumsy.R
+import com.kopyolmao.clumsy.data.ClumsyProfile
 import com.kopyolmao.clumsy.data.ClumsySettings
 import com.kopyolmao.clumsy.vpn.ClumsyRuntime
 import com.kopyolmao.clumsy.vpn.ClumsyVpnService
@@ -49,10 +56,20 @@ import kotlin.math.roundToInt
 @Composable
 fun ClumsyScreen() {
     val context = LocalContext.current
-    val config by ClumsySettings.config.collectAsState()
+    val configs by ClumsySettings.state.collectAsState()
     val runtime by ClumsyRuntime.state.collectAsState()
+    val profile = configs.active
+    val canEdit = !runtime.running
+
     var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var delayText by remember { mutableStateOf(formatDelayInput(config.resumeDelaySeconds)) }
+    var delayText by remember(profile.id) {
+        mutableStateOf(formatDelayInput(profile.resumeDelaySeconds))
+    }
+    var configMenu by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteOpen by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
 
     val overlayPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -65,6 +82,38 @@ fun ClumsyScreen() {
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             ClumsyVpnService.start(context)
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            message = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(ClumsySettings.exportJson().toByteArray())
+                } ?: error("Cannot open the selected file")
+                context.getString(R.string.export_success)
+            }.getOrElse {
+                context.getString(R.string.export_failed, it.message ?: "")
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            message = runCatching {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                    ?: error("Cannot read the selected file")
+                ClumsySettings.importJson(text).getOrThrow()
+            }.fold(
+                { context.getString(R.string.import_success, it) },
+                { context.getString(R.string.import_failed, it.message ?: "") },
+            )
         }
     }
 
@@ -103,7 +152,7 @@ fun ClumsyScreen() {
             colors = CardDefaults.cardColors(
                 containerColor = when {
                     runtime.error != null -> MaterialTheme.colorScheme.errorContainer
-                    runtime.filtering -> MaterialTheme.colorScheme.primaryContainer
+                    runtime.filtering || runtime.blockingClient -> MaterialTheme.colorScheme.primaryContainer
                     runtime.running -> MaterialTheme.colorScheme.surfaceVariant
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 },
@@ -113,10 +162,11 @@ fun ClumsyScreen() {
                 Text(
                     text = when {
                         runtime.error != null -> stringResource(R.string.status_error, runtime.error!!)
+                        runtime.blockingClient -> stringResource(R.string.status_blocking_client)
                         runtime.filtering -> stringResource(
                             R.string.status_filtering,
-                            config.clientLossPercent,
-                            config.serverLossPercent,
+                            profile.clientLossPercent,
+                            profile.serverLossPercent,
                             formatSeconds(runtime.remainingSeconds),
                         )
                         runtime.running -> stringResource(R.string.status_running)
@@ -180,16 +230,145 @@ fun ClumsyScreen() {
             )
         }
 
+        Card {
+            Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Text(
+                    text = stringResource(R.string.configurations),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (!canEdit) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.config_locked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { configMenu = true },
+                            enabled = canEdit,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(profile.name)
+                        }
+                        DropdownMenu(
+                            expanded = configMenu,
+                            onDismissRequest = { configMenu = false },
+                        ) {
+                            configs.profiles.forEach { item ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (item.id == profile.id) "✓ ${item.name}" else item.name,
+                                        )
+                                    },
+                                    enabled = canEdit,
+                                    onClick = {
+                                        ClumsySettings.selectProfile(item.id)
+                                        configMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = { ClumsySettings.addProfile() },
+                        enabled = canEdit,
+                    ) {
+                        Text(stringResource(R.string.add_config))
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            renameText = profile.name
+                            renameOpen = true
+                        },
+                        enabled = canEdit,
+                    ) {
+                        Text(stringResource(R.string.rename_config))
+                    }
+                    TextButton(
+                        onClick = { deleteOpen = true },
+                        enabled = canEdit && configs.profiles.size > 1,
+                    ) {
+                        Text(stringResource(R.string.delete_config))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            importLauncher.launch(arrayOf("application/json", "text/plain"))
+                        },
+                        enabled = canEdit,
+                    ) {
+                        Text(stringResource(R.string.import_config))
+                    }
+                    TextButton(
+                        onClick = { exportLauncher.launch("clumsy-configs.json") },
+                    ) {
+                        Text(stringResource(R.string.export_config))
+                    }
+                }
+
+                message?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
         LossSlider(
             title = stringResource(R.string.client_loss),
-            percent = config.clientLossPercent,
-            onChange = { ClumsySettings.updateClientLoss(it) },
+            percent = profile.clientLossPercent,
+            enabled = canEdit,
+            onChange = { ClumsySettings.updateActive { p -> p.copy(clientLossPercent = it) } },
         )
         LossSlider(
             title = stringResource(R.string.server_loss),
-            percent = config.serverLossPercent,
-            onChange = { ClumsySettings.updateServerLoss(it) },
+            percent = profile.serverLossPercent,
+            enabled = canEdit,
+            onChange = { ClumsySettings.updateActive { p -> p.copy(serverLossPercent = it) } },
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.delete_client_after_timer),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.delete_client_after_timer_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = profile.deleteClientAfterTimer,
+                enabled = canEdit,
+                onCheckedChange = {
+                    ClumsySettings.updateActive { p -> p.copy(deleteClientAfterTimer = it) }
+                },
+            )
+        }
 
         Column {
             Text(
@@ -200,13 +379,18 @@ fun ClumsyScreen() {
             OutlinedTextField(
                 value = delayText,
                 onValueChange = { input ->
-                    if (input.matches(DELAY_INPUT)) {
+                    if (canEdit && input.matches(DELAY_INPUT)) {
                         delayText = input
                         input.replace(',', '.').toFloatOrNull()?.let {
-                            if (it in 0.1f..300f) ClumsySettings.updateResumeDelay(it)
+                            if (it in ClumsyProfile.MIN_RESUME_DELAY..ClumsyProfile.MAX_RESUME_DELAY) {
+                                ClumsySettings.updateActive { p ->
+                                    p.copy(resumeDelaySeconds = it)
+                                }
+                            }
                         }
                     }
                 },
+                enabled = canEdit,
                 label = { Text(stringResource(R.string.resume_delay_hint)) },
                 singleLine = true,
                 supportingText = { Text("0.1 – 300 s") },
@@ -215,12 +399,67 @@ fun ClumsyScreen() {
             )
         }
     }
+
+    if (renameOpen) {
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            title = { Text(stringResource(R.string.rename_config)) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.config_name)) },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        ClumsySettings.renameProfile(profile.id, renameText)
+                        renameOpen = false
+                    },
+                    enabled = renameText.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (deleteOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteOpen = false },
+            title = { Text(stringResource(R.string.delete_config)) },
+            text = { Text(stringResource(R.string.delete_config_confirm, profile.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        ClumsySettings.deleteProfile(profile.id)
+                        deleteOpen = false
+                    },
+                ) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
 private fun LossSlider(
     title: String,
     percent: Int,
+    enabled: Boolean,
     onChange: (Int) -> Unit,
 ) {
     Column {
@@ -239,6 +478,7 @@ private fun LossSlider(
         Slider(
             value = percent.toFloat(),
             onValueChange = { onChange(it.roundToInt()) },
+            enabled = enabled,
             valueRange = 0f..100f,
             steps = 99,
         )

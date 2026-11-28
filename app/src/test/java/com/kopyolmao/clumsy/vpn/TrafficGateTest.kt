@@ -29,6 +29,15 @@ class TrafficGateTest {
     }
 
     @Test
+    fun clientBlockOnlyDropsOutbound() {
+        gate.blockClient = true
+        repeat(100) {
+            assertFalse(gate.allowOutbound())
+            assertTrue(gate.allowInbound())
+        }
+    }
+
+    @Test
     fun fullLossDropsEveryPacketWhileFiltering() {
         gate.apply {
             clientLossPercent = 100

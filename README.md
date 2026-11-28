@@ -6,8 +6,12 @@ background.
 
 ## Features
 
+- Named configurations: add, rename, delete, select, import JSON, export JSON.
+- Configuration editing and switching are locked while the VPN is running; export stays available.
 - Client-side (outbound) and server-side (inbound) packet-loss sliders, 0–100 %.
 - Configurable loss duration in seconds, decimals included (for example `1.8`).
+- Optional **Delete client packets after timer**: when the countdown ends, all outbound
+  traffic is blocked until Pause is pressed.
 - Play/pause overlay button on top of other apps (`SYSTEM_ALERT_WINDOW`), hosted by a
   foreground `VpnService`. There is no in-app play button.
 - Turning the VPN on applies no loss. Press **Play** on the floating button to start

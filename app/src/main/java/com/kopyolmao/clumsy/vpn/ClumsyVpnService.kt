@@ -17,7 +17,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.kopyolmao.clumsy.ui.MainActivity
 import com.kopyolmao.clumsy.R
-import com.kopyolmao.clumsy.data.ClumsyConfig
+import com.kopyolmao.clumsy.data.ClumsyProfile
 import com.kopyolmao.clumsy.data.ClumsySettings
 import com.kopyolmao.clumsy.overlay.OverlayController
 import kotlinx.coroutines.CoroutineScope
@@ -90,10 +90,11 @@ class ClumsyVpnService : VpnService() {
         enterForeground()
         scope.launch {
             try {
-                val config = ClumsySettings.config.value
-                ClumsyRuntime.gate.clientLossPercent = config.clientLossPercent
-                ClumsyRuntime.gate.serverLossPercent = config.serverLossPercent
+                val profile = ClumsySettings.activeProfile
+                ClumsyRuntime.gate.clientLossPercent = profile.clientLossPercent
+                ClumsyRuntime.gate.serverLossPercent = profile.serverLossPercent
                 ClumsyRuntime.gate.filtering = false
+                ClumsyRuntime.gate.blockClient = false
 
                 val tun = try {
                     buildTunInterface()
@@ -119,6 +120,7 @@ class ClumsyVpnService : VpnService() {
                     controller.render(
                         ClumsyRuntime.state.value.running,
                         ClumsyRuntime.state.value.filtering,
+                        ClumsyRuntime.state.value.blockingClient,
                         ClumsyRuntime.state.value.remainingSeconds,
                     )
                 }
@@ -162,9 +164,9 @@ class ClumsyVpnService : VpnService() {
     private fun watchSettings() {
         settingsJob?.cancel()
         settingsJob = scope.launch {
-            ClumsySettings.config.collect { config ->
-                ClumsyRuntime.gate.clientLossPercent = config.clientLossPercent
-                ClumsyRuntime.gate.serverLossPercent = config.serverLossPercent
+            ClumsySettings.state.collect { configs ->
+                ClumsyRuntime.gate.clientLossPercent = configs.active.clientLossPercent
+                ClumsyRuntime.gate.serverLossPercent = configs.active.serverLossPercent
                 render()
             }
         }
@@ -174,19 +176,24 @@ class ClumsyVpnService : VpnService() {
 
     private fun togglePause() {
         if (engine == null) return
-        if (ClumsyRuntime.gate.filtering) skipCountdown() else startFiltering()
+        if (ClumsyRuntime.gate.filtering || ClumsyRuntime.gate.blockClient) {
+            skipCountdown()
+        } else {
+            startFiltering()
+        }
     }
 
     /** Play: start dropping packets and start the countdown at the same time. */
     private fun startFiltering() {
-        val seconds = ClumsySettings.config.value.resumeDelaySeconds
+        val profile = ClumsySettings.activeProfile
+        val seconds = profile.resumeDelaySeconds
         ClumsyRuntime.onFilteringStarted(seconds)
         render()
 
         countdownJob?.cancel()
         countdownJob = scope.launch {
             val end = SystemClock.elapsedRealtime() +
-                (seconds.coerceAtLeast(ClumsyConfig.MIN_RESUME_DELAY) * 1_000f).toLong()
+                (seconds.coerceAtLeast(ClumsyProfile.MIN_RESUME_DELAY) * 1_000f).toLong()
             var lastNotified = 0L
             while (true) {
                 val remainingMs = end - SystemClock.elapsedRealtime()
@@ -201,7 +208,12 @@ class ClumsyVpnService : VpnService() {
                 delay(COUNTDOWN_TICK_MS)
             }
             countdownJob = null
-            stopFiltering()
+            if (ClumsySettings.activeProfile.deleteClientAfterTimer) {
+                ClumsyRuntime.onClientBlocked()
+                render()
+            } else {
+                stopFiltering()
+            }
         }
     }
 
@@ -272,8 +284,9 @@ class ClumsyVpnService : VpnService() {
 
     private fun buildNotification(): Notification {
         val state = ClumsyRuntime.state.value
-        val config = ClumsySettings.config.value
+        val config = ClumsySettings.activeProfile
         val text = when {
+            state.blockingClient -> getString(R.string.status_blocking_client)
             state.filtering -> getString(
                 R.string.status_filtering,
                 config.clientLossPercent,
@@ -303,9 +316,12 @@ class ClumsyVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val actionLabel = if (state.filtering) R.string.pause_action else R.string.resume_action
+        val actionLabel =
+            if (state.filtering || state.blockingClient) R.string.pause_action else R.string.resume_action
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(if (state.filtering) R.drawable.ic_pause else R.drawable.ic_play)
+            .setSmallIcon(
+                if (state.filtering || state.blockingClient) R.drawable.ic_pause else R.drawable.ic_play,
+            )
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setContentIntent(contentIntent)
@@ -330,7 +346,12 @@ class ClumsyVpnService : VpnService() {
 
     private fun renderOverlay() {
         val state = ClumsyRuntime.state.value
-        overlay?.render(state.running, state.filtering, state.remainingSeconds)
+        overlay?.render(
+            state.running,
+            state.filtering,
+            state.blockingClient,
+            state.remainingSeconds,
+        )
     }
 
     private fun render() {

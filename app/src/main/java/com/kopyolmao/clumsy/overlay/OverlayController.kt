@@ -98,13 +98,19 @@ class OverlayController(
             }
     }
 
-    fun render(running: Boolean, filtering: Boolean, remainingSeconds: Float) {
+    fun render(
+        running: Boolean,
+        filtering: Boolean,
+        blockingClient: Boolean,
+        remainingSeconds: Float,
+    ) {
         main.post {
             val toggle = button ?: return@post
             val seconds = badge ?: return@post
-            toggle.setImageResource(if (filtering) R.drawable.ic_pause else R.drawable.ic_play)
+            val active = filtering || blockingClient
+            toggle.setImageResource(if (active) R.drawable.ic_pause else R.drawable.ic_play)
             toggle.contentDescription = context.getString(
-                if (filtering) R.string.overlay_pause else R.string.overlay_start,
+                if (active) R.string.overlay_pause else R.string.overlay_start,
             )
             if (filtering) {
                 seconds.visibility = View.VISIBLE

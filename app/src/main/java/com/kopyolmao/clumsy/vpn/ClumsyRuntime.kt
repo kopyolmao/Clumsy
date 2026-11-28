@@ -19,8 +19,12 @@ class TrafficGate {
     @Volatile
     var filtering: Boolean = false
 
+    /** Optional: drop every client-side packet after the timer, until Pause is pressed. */
+    @Volatile
+    var blockClient: Boolean = false
+
     fun allowOutbound(): Boolean =
-        !filtering || ThreadLocalRandom.current().nextInt(100) >= clientLossPercent
+        !blockClient && (!filtering || ThreadLocalRandom.current().nextInt(100) >= clientLossPercent)
 
     fun allowInbound(): Boolean =
         !filtering || ThreadLocalRandom.current().nextInt(100) >= serverLossPercent
@@ -29,6 +33,7 @@ class TrafficGate {
 data class ClumsyRuntimeState(
     val running: Boolean = false,
     val filtering: Boolean = false,
+    val blockingClient: Boolean = false,
     val remainingSeconds: Float = 0f,
     val error: String? = null,
 )
@@ -47,30 +52,53 @@ object ClumsyRuntime {
 
     fun onStarted() {
         gate.filtering = false
+        gate.blockClient = false
         _state.value = ClumsyRuntimeState(running = true)
     }
 
     fun onFilteringStarted(remainingSeconds: Float) {
         gate.filtering = true
-        _state.value = _state.value.copy(filtering = true, remainingSeconds = remainingSeconds)
+        gate.blockClient = false
+        _state.value = _state.value.copy(
+            filtering = true,
+            blockingClient = false,
+            remainingSeconds = remainingSeconds,
+        )
     }
 
     fun onCountdown(remainingSeconds: Float) {
         _state.value = _state.value.copy(remainingSeconds = remainingSeconds)
     }
 
+    fun onClientBlocked() {
+        gate.filtering = false
+        gate.blockClient = true
+        _state.value = _state.value.copy(
+            filtering = false,
+            blockingClient = true,
+            remainingSeconds = 0f,
+        )
+    }
+
     fun onFilteringStopped() {
         gate.filtering = false
-        _state.value = _state.value.copy(filtering = false, remainingSeconds = 0f)
+        gate.blockClient = false
+        _state.value = _state.value.copy(
+            filtering = false,
+            blockingClient = false,
+            remainingSeconds = 0f,
+        )
     }
 
     fun onStopped() {
         gate.filtering = false
+        gate.blockClient = false
         _state.value = ClumsyRuntimeState()
     }
 
     fun onError(message: String) {
         gate.filtering = false
+        gate.blockClient = false
         _state.value = ClumsyRuntimeState(error = message)
     }
 }

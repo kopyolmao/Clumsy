@@ -3,6 +3,7 @@ package com.kopyolmao.clumsy.overlay
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -13,13 +14,14 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import com.kopyolmao.clumsy.R
+import com.kopyolmao.clumsy.data.OverlaySettings
 import com.kopyolmao.clumsy.data.UiSettings
 import com.kopyolmao.clumsy.vpn.formatSeconds
 import kotlin.math.abs
@@ -48,11 +50,14 @@ class OverlayController(
     private var downRawY = 0f
     private var startX = 0
     private var startY = 0
+    private var buttonColor = OverlaySettings.DEFAULT_BUTTON_COLOR
+    private var timerColor = OverlaySettings.DEFAULT_TIMER_COLOR
 
     private val startDrag = Runnable {
         val view = root ?: return@Runnable
         dragging = true
-        view.alpha = 0.8f
+        view.alpha = 1f
+        refreshRing(true)
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
@@ -65,9 +70,11 @@ class OverlayController(
         val density = context.resources.displayMetrics.density
         sizePx = (64 * density).toInt()
         val settings = UiSettings.state.value
+        buttonColor = settings.buttonColor
+        timerColor = settings.timerColor
 
         val container = FrameLayout(context)
-        container.background = circleDrawable(settings.buttonColor)
+        container.background = circleDrawable(buttonColor)
 
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -101,7 +108,7 @@ class OverlayController(
             true
         }
 
-        val metrics = context.resources.displayMetrics
+        val safe = safeBounds()
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -116,8 +123,10 @@ class OverlayController(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = max(0, metrics.widthPixels - sizePx - (16 * density).toInt())
-            y = (180 * density).toInt()
+            x = (safe.right - sizePx - (16 * density).toInt())
+                .coerceIn(safe.left, max(safe.left, safe.right - sizePx))
+            y = (safe.top + (180 * density).toInt())
+                .coerceIn(safe.top, max(safe.top, safe.bottom - sizePx))
         }
 
         runCatching { manager.addView(container, layout) }
@@ -131,7 +140,9 @@ class OverlayController(
 
     fun applyColors(buttonColor: Int, timerColor: Int) {
         main.post {
-            root?.background = circleDrawable(buttonColor)
+            this@OverlayController.buttonColor = buttonColor
+            this@OverlayController.timerColor = timerColor
+            refreshRing(dragging)
             timer?.setTextColor(timerColor)
         }
     }
@@ -201,11 +212,11 @@ class OverlayController(
                 val layout = params ?: return
                 val view = root ?: return
                 if (dragging) {
-                    val metrics = context.resources.displayMetrics
+                    val safe = safeBounds()
                     layout.x = (startX + (event.rawX - downRawX)).toInt()
-                        .coerceIn(0, max(0, metrics.widthPixels - sizePx))
+                        .coerceIn(safe.left, max(safe.left, safe.right - sizePx))
                     layout.y = (startY + (event.rawY - downRawY)).toInt()
-                        .coerceIn(0, max(0, metrics.heightPixels - sizePx))
+                        .coerceIn(safe.top, max(safe.top, safe.bottom - sizePx))
                     runCatching { windowManager?.updateViewLayout(view, layout) }
                     moved = true
                 } else if (
@@ -221,6 +232,7 @@ class OverlayController(
                 val wasDragging = dragging
                 handlerCleanup()
                 root?.alpha = 1f
+                refreshRing(false)
                 dragging = false
                 if (!wasDragging && !moved) onToggle()
             }
@@ -228,6 +240,7 @@ class OverlayController(
             MotionEvent.ACTION_CANCEL -> {
                 handlerCleanup()
                 root?.alpha = 1f
+                refreshRing(false)
                 dragging = false
             }
         }
@@ -238,13 +251,63 @@ class OverlayController(
         dragging = false
     }
 
-    private fun circleDrawable(color: Int): GradientDrawable =
+    private fun refreshRing(active: Boolean) {
+        root?.background = circleDrawable(
+            color = buttonColor,
+            strokeColor = if (active) DRAG_RING else Color.WHITE,
+            strokeWidth = if (active) 4 else 2,
+        )
+    }
+
+    private fun circleDrawable(
+        color: Int,
+        strokeColor: Int = Color.WHITE,
+        strokeWidth: Int = 2,
+    ): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(color)
-            setStroke(dp(2), Color.WHITE)
+            setStroke(dp(strokeWidth), strokeColor)
         }
+
+    @Suppress("DEPRECATION")
+    private fun safeBounds(): Rect {
+        val manager = windowManager ?: return Rect(
+            0,
+            0,
+            context.resources.displayMetrics.widthPixels,
+            context.resources.displayMetrics.heightPixels,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = manager.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or
+                    WindowInsets.Type.systemGestures(),
+            )
+            val bounds = metrics.bounds
+            return Rect(
+                bounds.left + insets.left,
+                bounds.top + insets.top,
+                bounds.right - insets.right,
+                bounds.bottom - insets.bottom,
+            )
+        }
+        val display = context.resources.displayMetrics
+        val statusBar = systemBarHeight("status_bar_height")
+        val navBar = systemBarHeight("navigation_bar_height")
+        return Rect(0, statusBar, display.widthPixels, display.heightPixels - navBar)
+    }
+
+    private fun systemBarHeight(name: String): Int {
+        val id = context.resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+    }
 
     private fun dp(value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val DRAG_RING = 0xFF4CAF50.toInt()
+    }
 }

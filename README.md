@@ -13,7 +13,8 @@ background.
 - Optional **Delete client packets after timer**: when the countdown ends, all outbound
   traffic is blocked until Pause is pressed.
 - Floating bubble shows the countdown inside the circle; tap to play/pause, hold for the
-  configured time (default 2 s) to drag it, release to lock it in place.
+  configured time (default 2 s) to drag it, release to lock it in place. The ring turns
+  green while dragging is enabled, and the bubble stays inside the status/navigation bars.
 - Settings drawer: About, Developer notkopyo link, button/timer colors, hold duration.
 - Play/pause overlay button on top of other apps (`SYSTEM_ALERT_WINDOW`), hosted by a
   foreground `VpnService`. There is no in-app play button.

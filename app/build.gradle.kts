@@ -42,8 +42,8 @@ android {
         applicationId = "com.kopyolmao.clumsy"
         minSdk = 24
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.0.6"
+        versionCode = 7
+        versionName = "1.0.7"
 
         testInstrumentationRunner = "com.kopyolmao.clumsy.HiltTestRunner"
         vectorDrawables {

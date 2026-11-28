@@ -20,6 +20,7 @@ data class ClumsyProfile(
     val serverLossPercent: Int = DEFAULT_SERVER_LOSS,
     val resumeDelaySeconds: Float = DEFAULT_RESUME_DELAY,
     val deleteClientAfterTimer: Boolean = false,
+    val showInOverlay: Boolean = true,
 ) {
     companion object {
         const val MAX_RESUME_DELAY = 300f
@@ -78,6 +79,7 @@ object ClumsySettings {
             serverLossPercent = current.active.serverLossPercent,
             resumeDelaySeconds = current.active.resumeDelaySeconds,
             deleteClientAfterTimer = current.active.deleteClientAfterTimer,
+            showInOverlay = true,
         )
         update(current.copy(profiles = current.profiles + created, activeId = created.id))
     }
@@ -142,7 +144,8 @@ object ClumsySettings {
                     .put("clientLossPercent", profile.clientLossPercent)
                     .put("serverLossPercent", profile.serverLossPercent)
                     .put("resumeDelaySeconds", profile.resumeDelaySeconds.toDouble())
-                    .put("deleteClientAfterTimer", profile.deleteClientAfterTimer),
+                    .put("deleteClientAfterTimer", profile.deleteClientAfterTimer)
+                    .put("showInOverlay", profile.showInOverlay),
             )
         }
         return JSONObject()
@@ -187,9 +190,13 @@ object ClumsySettings {
                     .toFloat()
                     .coerceIn(ClumsyProfile.MIN_RESUME_DELAY, ClumsyProfile.MAX_RESUME_DELAY),
                 deleteClientAfterTimer = item.optBoolean("deleteClientAfterTimer", false),
+                showInOverlay = item.optBoolean("showInOverlay", true),
             )
         }
         if (profiles.isEmpty()) error("No valid profiles")
+        if (profiles.none { it.showInOverlay }) {
+            profiles[0] = profiles[0].copy(showInOverlay = true)
+        }
         val requested = root.optString("activeId")
         val activeId = profiles.firstOrNull { it.id == requested }?.id ?: profiles.first().id
         return ClumsyConfigs(profiles, activeId)

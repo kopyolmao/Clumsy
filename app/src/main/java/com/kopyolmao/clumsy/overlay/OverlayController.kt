@@ -91,6 +91,7 @@ class OverlayController(
                     remainingSeconds = remainingSeconds,
                     tapAllowed = !effectRunning || profile.id == selectedId,
                     running = running,
+                    visible = profile.showInOverlay,
                 )
             }
         }
@@ -237,10 +238,11 @@ class OverlayController(
             remainingSeconds: Float,
             tapAllowed: Boolean,
             running: Boolean,
+            visible: Boolean,
         ) {
             this.tapAllowed = tapAllowed
             runningConfig = isRunningConfig
-            container.visibility = if (running) View.VISIBLE else View.GONE
+            container.visibility = if (running && visible) View.VISIBLE else View.GONE
             label.text = profile.name
             icon.setImageResource(if (isRunningConfig) R.drawable.ic_pause else R.drawable.ic_play)
             container.contentDescription = context.getString(

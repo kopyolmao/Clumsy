@@ -13,7 +13,8 @@ background.
 - Optional **Delete client packets after timer**: when the countdown ends, all outbound
   traffic is blocked until Pause is pressed.
 - Up to five configs. Each gets its own rectangular floating button with the config name;
-  hold a button to drag it, release to save its position. Only one config can run at a time.
+  per-config toggle controls whether it appears in the floating controls.
+  Hold a button to drag it, release to save its position. Only one config can run at a time.
 - Active config button turns green and shows its countdown. Other buttons dim while active.
 - Floating bubble stays inside status/navigation bars.
 - Battery-optimization exemption request in Settings keeps the VPN service alive.

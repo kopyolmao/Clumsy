@@ -375,6 +375,42 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+
+                val overlayCount = configs.profiles.count { it.showInOverlay }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.show_in_floating),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = stringResource(R.string.show_in_floating_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (profile.showInOverlay && overlayCount <= 1) {
+                            Text(
+                                text = stringResource(R.string.show_in_floating_last),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = profile.showInOverlay,
+                        enabled = canEdit && (profile.showInOverlay || overlayCount > 1),
+                        onCheckedChange = { checked ->
+                            ClumsySettings.updateActive { p ->
+                                p.copy(showInOverlay = checked)
+                            }
+                        },
+                    )
+                }
             }
         }
 

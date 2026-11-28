@@ -6,9 +6,13 @@ import org.junit.Test
 
 class TrafficGateTest {
 
+    private val gate = TrafficGate()
+
     @Test
-    fun zeroLossAllowsEveryPacket() {
-        val gate = TrafficGate()
+    fun idlePassesEveryPacketEvenAtFullLoss() {
+        gate.clientLossPercent = 100
+        gate.serverLossPercent = 100
+        gate.filtering = false
         repeat(100) {
             assertTrue(gate.allowOutbound())
             assertTrue(gate.allowInbound())
@@ -16,10 +20,20 @@ class TrafficGateTest {
     }
 
     @Test
-    fun fullLossDropsEveryPacket() {
-        val gate = TrafficGate().apply {
+    fun zeroLossAllowsEveryPacket() {
+        gate.filtering = true
+        repeat(100) {
+            assertTrue(gate.allowOutbound())
+            assertTrue(gate.allowInbound())
+        }
+    }
+
+    @Test
+    fun fullLossDropsEveryPacketWhileFiltering() {
+        gate.apply {
             clientLossPercent = 100
             serverLossPercent = 100
+            filtering = true
         }
         repeat(100) {
             assertFalse(gate.allowOutbound())
@@ -29,7 +43,7 @@ class TrafficGateTest {
 
     @Test
     fun pauseDropsBothDirections() {
-        val gate = TrafficGate().apply { paused = true }
+        gate.paused = true
         repeat(100) {
             assertFalse(gate.allowOutbound())
             assertFalse(gate.allowInbound())

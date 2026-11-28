@@ -103,7 +103,8 @@ fun ClumsyScreen() {
                 containerColor = when {
                     runtime.error != null -> MaterialTheme.colorScheme.errorContainer
                     runtime.paused -> MaterialTheme.colorScheme.tertiaryContainer
-                    runtime.running -> MaterialTheme.colorScheme.primaryContainer
+                    runtime.filtering -> MaterialTheme.colorScheme.primaryContainer
+                    runtime.running -> MaterialTheme.colorScheme.surfaceVariant
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 },
             ),
@@ -115,6 +116,11 @@ fun ClumsyScreen() {
                         runtime.paused -> stringResource(
                             R.string.status_paused,
                             runtime.remainingSeconds,
+                        )
+                        runtime.filtering -> stringResource(
+                            R.string.status_filtering,
+                            config.clientLossPercent,
+                            config.serverLossPercent,
                         )
                         runtime.running -> stringResource(R.string.status_running)
                         else -> stringResource(R.string.status_stopped)
@@ -141,14 +147,18 @@ fun ClumsyScreen() {
                 ) {
                     Icon(
                         painter = painterResource(
-                            if (runtime.paused) R.drawable.ic_play else R.drawable.ic_pause,
+                            if (runtime.filtering || runtime.paused) {
+                                R.drawable.ic_pause
+                            } else {
+                                R.drawable.ic_play
+                            },
                         ),
                         contentDescription = null,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         stringResource(
-                            if (runtime.paused) R.string.resume_action else R.string.pause_action,
+                            if (runtime.filtering) R.string.pause_action else R.string.resume_action,
                         ),
                     )
                     if (runtime.paused) {

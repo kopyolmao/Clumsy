@@ -91,6 +91,7 @@ class ClumsyVpnService : VpnService() {
                 val config = ClumsySettings.config.value
                 ClumsyRuntime.gate.clientLossPercent = config.clientLossPercent
                 ClumsyRuntime.gate.serverLossPercent = config.serverLossPercent
+                ClumsyRuntime.gate.filtering = false
                 ClumsyRuntime.gate.paused = false
 
                 val tun = try {
@@ -116,6 +117,7 @@ class ClumsyVpnService : VpnService() {
                     controller.show()
                     controller.render(
                         ClumsyRuntime.state.value.running,
+                        ClumsyRuntime.state.value.filtering,
                         ClumsyRuntime.state.value.paused,
                         ClumsyRuntime.state.value.remainingSeconds,
                     )
@@ -172,12 +174,22 @@ class ClumsyVpnService : VpnService() {
 
     private fun togglePause() {
         if (engine == null) return
-        if (ClumsyRuntime.gate.paused) resumeNow() else pause()
+        when {
+            ClumsyRuntime.gate.paused -> resumeNow()
+            ClumsyRuntime.gate.filtering -> pause()
+            else -> startFiltering()
+        }
+    }
+
+    private fun startFiltering() {
+        ClumsyRuntime.onFilteringStarted()
+        render()
     }
 
     private fun pause() {
         if (engine == null || ClumsyRuntime.gate.paused) return
         val seconds = ClumsySettings.config.value.resumeDelaySeconds
+        // Stop the loss immediately, hold all traffic during the countdown, then go normal.
         ClumsyRuntime.onPaused(seconds)
         render()
 
@@ -190,7 +202,6 @@ class ClumsyVpnService : VpnService() {
                 delay(1_000)
                 remaining--
             }
-            // Auto-resume: close the gate again and switch the overlay back to Play.
             countdownJob = null
             ClumsyRuntime.onResumed()
             render()
@@ -262,8 +273,12 @@ class ClumsyVpnService : VpnService() {
         val config = ClumsySettings.config.value
         val text = when {
             state.paused -> getString(R.string.status_paused, state.remainingSeconds)
-            state.running -> getString(R.string.loss_value, config.clientLossPercent) +
-                " / " + getString(R.string.loss_value, config.serverLossPercent)
+            state.filtering -> getString(
+                R.string.status_filtering,
+                config.clientLossPercent,
+                config.serverLossPercent,
+            )
+            state.running -> getString(R.string.status_running)
             else -> getString(R.string.status_stopped)
         }
 
@@ -286,8 +301,11 @@ class ClumsyVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        val actionLabel = if (state.filtering) R.string.pause_action else R.string.resume_action
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(if (state.paused) R.drawable.ic_pause else R.drawable.ic_play)
+            .setSmallIcon(
+                if (state.paused || state.filtering) R.drawable.ic_pause else R.drawable.ic_play,
+            )
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setContentIntent(contentIntent)
@@ -295,7 +313,7 @@ class ClumsyVpnService : VpnService() {
             .setSilent(true)
             .addAction(
                 0,
-                getString(if (state.paused) R.string.resume_action else R.string.pause_action),
+                getString(actionLabel),
                 toggleIntent,
             )
             .addAction(0, getString(R.string.notification_stop), stopIntent)
@@ -312,7 +330,7 @@ class ClumsyVpnService : VpnService() {
 
     private fun render() {
         val state = ClumsyRuntime.state.value
-        overlay?.render(state.running, state.paused, state.remainingSeconds)
+        overlay?.render(state.running, state.filtering, state.paused, state.remainingSeconds)
         updateNotification()
     }
 

@@ -17,10 +17,12 @@
 <resources>
     <string name="app_name">Clumsy</string>
 
-    <string name="screen_subtitle">Packet loss and pause simulator for the whole device</string>
+    <string name="screen_subtitle">Press Play to start dropping packets. Pause runs the countdown
+        back to normal traffic.</string>
     <string name="status_stopped">VPN off</string>
-    <string name="status_running">Running</string>
-    <string name="status_paused">Paused · resuming in %1$d s</string>
+    <string name="status_running">Running · no packet loss</string>
+    <string name="status_filtering">Dropping %1$d%% client / %2$d%% server</string>
+    <string name="status_paused">Paused · normal traffic in %1$d s</string>
     <string name="status_error">Error: %1$s</string>
     <string name="start_vpn">Start Clumsy</string>
     <string name="stop_vpn">Stop Clumsy</string>
@@ -36,8 +38,9 @@
         visible while Clumsy runs in the background.</string>
     <string name="overlay_permission_granted">Overlay permission granted</string>
     <string name="overlay_permission_grant">Grant overlay permission</string>
-    <string name="overlay_pause">Pause packet flow</string>
-    <string name="overlay_resume">Resume packet flow</string>
+    <string name="overlay_start">Start packet loss</string>
+    <string name="overlay_pause">Pause packet loss</string>
+    <string name="overlay_resume">Return to normal traffic</string>
     <string name="overlay_seconds">%1$d s</string>
     <string name="vpn_permission_denied">VPN permission denied</string>
     <string name="overlay_permission_required">Grant overlay permission first</string>

@@ -10,9 +10,10 @@ background.
 - Configurable resume delay in seconds.
 - Play/pause overlay button on top of other apps (`SYSTEM_ALERT_WINDOW`), hosted by a
   foreground `VpnService`.
-- Pausing drops traffic and starts the countdown. At zero the gate reopens automatically
-  and the overlay switches back to the Play icon. Remaining seconds are shown in a
-  bordered badge next to the button.
+- Turning the VPN on applies no loss. Press **Play** to start dropping packets.
+- Pressing **Pause** stops the loss and starts the countdown; traffic is held during the
+  countdown. At zero the app returns to normal, loss-free traffic and the overlay switches
+  back to the Play icon. Remaining seconds are shown in a bordered badge next to the button.
 - No root, no native libraries, no external VPN server: a small userspace IPv4 TCP/UDP
   stack forwards traffic over protected sockets.
 

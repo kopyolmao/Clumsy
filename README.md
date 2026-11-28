@@ -12,9 +12,11 @@ background.
 - Configurable loss duration in seconds, decimals included (for example `1.8`).
 - Optional **Delete client packets after timer**: when the countdown ends, all outbound
   traffic is blocked until Pause is pressed.
-- Floating bubble shows the countdown inside the circle; tap to play/pause, hold for the
-  configured time (default 2 s) to drag it, release to lock it in place. The ring turns
-  green while dragging is enabled, and the bubble stays inside the status/navigation bars.
+- Up to five configs. Each gets its own rectangular floating button with the config name;
+  hold a button to drag it, release to save its position. Only one config can run at a time.
+- Active config button turns green and shows its countdown. Other buttons dim while active.
+- Floating bubble stays inside status/navigation bars.
+- Battery-optimization exemption request in Settings keeps the VPN service alive.
 - Settings drawer: About, Developer notkopyo link, button/timer colors, hold duration.
 - Play/pause overlay button on top of other apps (`SYSTEM_ALERT_WINDOW`), hosted by a
   foreground `VpnService`. There is no in-app play button.

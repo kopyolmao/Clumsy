@@ -118,8 +118,8 @@ class UdpSession(
     private companion object {
         const val TAG = "ClumsyUdp"
         const val DNS_PORT = 53
-        const val DNS_IDLE_MS = 20_000L
+        const val DNS_IDLE_MS = 15_000L
         const val MAX_DATAGRAM = 65507
-        const val UDP_IDLE_MS = 120_000L
+        const val UDP_IDLE_MS = 60_000L
     }
 }

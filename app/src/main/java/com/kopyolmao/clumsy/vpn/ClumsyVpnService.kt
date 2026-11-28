@@ -19,6 +19,7 @@ import com.kopyolmao.clumsy.ui.MainActivity
 import com.kopyolmao.clumsy.R
 import com.kopyolmao.clumsy.data.ClumsyProfile
 import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.data.OverlayPositions
 import com.kopyolmao.clumsy.data.UiSettings
 import com.kopyolmao.clumsy.overlay.OverlayController
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +59,7 @@ class ClumsyVpnService : VpnService() {
         super.onCreate()
         ClumsySettings.init(this)
         UiSettings.init(this)
+        OverlayPositions.init(this)
         ensureChannel()
     }
 
@@ -115,20 +117,14 @@ class ClumsyVpnService : VpnService() {
                 ClumsyRuntime.onStarted()
 
                 withContext(Dispatchers.Main) {
-                    val controller = OverlayController(this@ClumsyVpnService) {
-                        togglePause()
+                    val controller = OverlayController(this@ClumsyVpnService) { profileId ->
+                        toggleProfile(profileId)
                     }
                     overlay = controller
                     controller.show()
                     controller.applyColors(
                         UiSettings.state.value.buttonColor,
                         UiSettings.state.value.timerColor,
-                    )
-                    controller.render(
-                        ClumsyRuntime.state.value.running,
-                        ClumsyRuntime.state.value.filtering,
-                        ClumsyRuntime.state.value.blockingClient,
-                        ClumsyRuntime.state.value.remainingSeconds,
                     )
                 }
                 render()
@@ -192,17 +188,30 @@ class ClumsyVpnService : VpnService() {
     // ------------------------------------------------------------- pause / play
 
     private fun togglePause() {
+        toggleProfile(ClumsySettings.activeProfile.id)
+    }
+
+    /** One config at a time. Tapping a different button while active does nothing. */
+    private fun toggleProfile(profileId: String) {
         if (engine == null) return
-        if (ClumsyRuntime.gate.filtering || ClumsyRuntime.gate.blockClient) {
-            skipCountdown()
-        } else {
-            startFiltering()
+        val configs = ClumsySettings.state.value
+        val selected = configs.active
+        val effectRunning = ClumsyRuntime.gate.filtering || ClumsyRuntime.gate.blockClient
+
+        if (effectRunning) {
+            if (profileId == selected.id) stopFiltering()
+            return
         }
+
+        val profile = configs.profiles.firstOrNull { it.id == profileId } ?: return
+        if (profile.id != selected.id) ClumsySettings.selectProfile(profile.id)
+        ClumsyRuntime.gate.clientLossPercent = profile.clientLossPercent
+        ClumsyRuntime.gate.serverLossPercent = profile.serverLossPercent
+        startFiltering(profile)
     }
 
     /** Play: start dropping packets and start the countdown at the same time. */
-    private fun startFiltering() {
-        val profile = ClumsySettings.activeProfile
+    private fun startFiltering(profile: ClumsyProfile) {
         val seconds = profile.resumeDelaySeconds
         ClumsyRuntime.onFilteringStarted(seconds)
         render()
@@ -225,7 +234,7 @@ class ClumsyVpnService : VpnService() {
                 delay(COUNTDOWN_TICK_MS)
             }
             countdownJob = null
-            if (ClumsySettings.activeProfile.deleteClientAfterTimer) {
+            if (profile.deleteClientAfterTimer) {
                 ClumsyRuntime.onClientBlocked()
                 render()
             } else {
@@ -341,7 +350,13 @@ class ClumsyVpnService : VpnService() {
             .setSmallIcon(
                 if (state.filtering || state.blockingClient) R.drawable.ic_pause else R.drawable.ic_play,
             )
-            .setContentTitle(getString(R.string.app_name))
+            .setContentTitle(
+                if (state.running) {
+                    "${getString(R.string.app_name)} · ${ClumsySettings.activeProfile.name}"
+                } else {
+                    getString(R.string.app_name)
+                },
+            )
             .setContentText(text)
             .setContentIntent(contentIntent)
             .setOngoing(true)
@@ -365,11 +380,14 @@ class ClumsyVpnService : VpnService() {
 
     private fun renderOverlay() {
         val state = ClumsyRuntime.state.value
-        overlay?.render(
-            state.running,
-            state.filtering,
-            state.blockingClient,
-            state.remainingSeconds,
+        val configs = ClumsySettings.state.value
+        overlay?.sync(
+            profiles = configs.profiles,
+            selectedId = configs.activeId,
+            running = state.running,
+            filtering = state.filtering,
+            blockingClient = state.blockingClient,
+            remainingSeconds = state.remainingSeconds,
         )
     }
 

@@ -10,17 +10,19 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kopyolmao.clumsy.R
+import com.kopyolmao.clumsy.data.ClumsyProfile
+import com.kopyolmao.clumsy.data.OverlayPositions
 import com.kopyolmao.clumsy.data.OverlaySettings
 import com.kopyolmao.clumsy.data.UiSettings
 import com.kopyolmao.clumsy.vpn.formatSeconds
@@ -28,246 +30,323 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Floating control. Tap = play/pause; hold for the configured time to drag it.
- * The countdown is drawn inside the circular button.
+ * One rectangular floating control per config, up to five. Tap starts/stops that config's
+ * loss. Hold to drag the individual button; positions are saved. Only one config runs.
  */
 class OverlayController(
     private val context: Context,
-    private val onToggle: () -> Unit,
+    private val onToggle: (String) -> Unit,
 ) {
 
     private val main = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
-    private var root: FrameLayout? = null
-    private var icon: ImageView? = null
-    private var timer: TextView? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var sizePx: Int = 0
+    private var attached = false
+    private val pills = LinkedHashMap<String, Pill>()
 
-    private var dragging = false
-    private var moved = false
-    private var downRawX = 0f
-    private var downRawY = 0f
-    private var startX = 0
-    private var startY = 0
     private var buttonColor = OverlaySettings.DEFAULT_BUTTON_COLOR
     private var timerColor = OverlaySettings.DEFAULT_TIMER_COLOR
 
-    private val startDrag = Runnable {
-        val view = root ?: return@Runnable
-        dragging = true
-        view.alpha = 1f
-        refreshRing(true)
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    }
-
     @Suppress("DEPRECATION")
     fun show() {
-        if (root != null || !Settings.canDrawOverlays(context)) return
+        if (!Settings.canDrawOverlays(context)) return
         val manager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager? ?: return
         windowManager = manager
-
-        val density = context.resources.displayMetrics.density
-        sizePx = (64 * density).toInt()
-        val settings = UiSettings.state.value
-        buttonColor = settings.buttonColor
-        timerColor = settings.timerColor
-
-        val container = FrameLayout(context)
-        container.background = circleDrawable(buttonColor)
-
-        val column = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        val toggle = ImageView(context).apply {
-            setImageResource(R.drawable.ic_play)
-            contentDescription = context.getString(R.string.overlay_start)
-            setPadding(0, 0, 0, 0)
-        }
-        val countdown = TextView(context).apply {
-            setTextColor(settings.timerColor)
-            textSize = 11f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            visibility = View.GONE
-        }
-        column.addView(toggle, LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()))
-        column.addView(countdown, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ))
-        container.addView(
-            column,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ),
-        )
-        container.setOnTouchListener { _, event ->
-            handleTouch(event)
-            true
-        }
-
-        val safe = safeBounds()
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-        val layout = WindowManager.LayoutParams(
-            sizePx,
-            sizePx,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (safe.right - sizePx - (16 * density).toInt())
-                .coerceIn(safe.left, max(safe.left, safe.right - sizePx))
-            y = (safe.top + (180 * density).toInt())
-                .coerceIn(safe.top, max(safe.top, safe.bottom - sizePx))
-        }
-
-        runCatching { manager.addView(container, layout) }
-            .onSuccess {
-                root = container
-                icon = toggle
-                timer = countdown
-                params = layout
-            }
+        attached = true
+        buttonColor = UiSettings.state.value.buttonColor
+        timerColor = UiSettings.state.value.timerColor
     }
 
-    fun applyColors(buttonColor: Int, timerColor: Int) {
-        main.post {
-            this@OverlayController.buttonColor = buttonColor
-            this@OverlayController.timerColor = timerColor
-            refreshRing(dragging)
-            timer?.setTextColor(timerColor)
-        }
-    }
-
-    fun render(
+    fun sync(
+        profiles: List<ClumsyProfile>,
+        selectedId: String,
         running: Boolean,
         filtering: Boolean,
         blockingClient: Boolean,
         remainingSeconds: Float,
     ) {
         main.post {
-            val view = root ?: return@post
-            val image = icon ?: return@post
-            val seconds = timer ?: return@post
-            val active = filtering || blockingClient
-            view.visibility = if (running) View.VISIBLE else View.GONE
-            image.setImageResource(if (active) R.drawable.ic_pause else R.drawable.ic_play)
-            view.contentDescription = context.getString(
-                if (active) R.string.overlay_pause else R.string.overlay_start,
-            )
-            if (filtering) {
-                seconds.visibility = View.VISIBLE
-                seconds.text = context.getString(
-                    R.string.overlay_seconds,
-                    formatSeconds(remainingSeconds),
+            val manager = windowManager ?: return@post
+            if (!attached || !Settings.canDrawOverlays(context)) return@post
+
+            val ids = profiles.mapTo(HashSet()) { it.id }
+            val iterator = pills.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.key !in ids) {
+                    runCatching { manager.removeView(entry.value.container) }
+                    OverlayPositions.remove(entry.key)
+                    iterator.remove()
+                }
+            }
+
+            val effectRunning = filtering || blockingClient
+            profiles.forEachIndexed { index, profile ->
+                val pill = pills.getOrPut(profile.id) { createPill(profile, index, manager) }
+                val isRunningConfig = profile.id == selectedId && effectRunning
+                pill.update(
+                    profile = profile,
+                    effectRunning = effectRunning,
+                    isRunningConfig = isRunningConfig,
+                    filtering = profile.id == selectedId && filtering,
+                    remainingSeconds = remainingSeconds,
+                    tapAllowed = !effectRunning || profile.id == selectedId,
+                    running = running,
                 )
-            } else {
-                seconds.visibility = View.GONE
             }
-            if (blockingClient) {
-                seconds.visibility = View.GONE
-            }
+        }
+    }
+
+    fun applyColors(buttonColor: Int, timerColor: Int) {
+        main.post {
+            this@OverlayController.buttonColor = buttonColor
+            this@OverlayController.timerColor = timerColor
+            pills.values.forEach { it.applyColors() }
         }
     }
 
     fun remove() {
         main.post {
-            handlerCleanup()
-            root?.let { view ->
-                runCatching { windowManager?.removeView(view) }
+            val manager = windowManager
+            pills.values.forEach { pill ->
+                main.removeCallbacks(pill.startDrag)
+                manager?.let { runCatching { it.removeView(pill.container) } }
             }
-            root = null
-            icon = null
-            timer = null
-            params = null
+            pills.clear()
             windowManager = null
+            attached = false
         }
     }
 
-    private fun handleTouch(event: MotionEvent) {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (!Settings.canDrawOverlays(context)) return
-                val layout = params ?: return
-                downRawX = event.rawX
-                downRawY = event.rawY
-                startX = layout.x
-                startY = layout.y
-                dragging = false
-                moved = false
-                main.removeCallbacks(startDrag)
-                val holdMs = (UiSettings.state.value.holdSeconds * 1_000f).toLong()
-                main.postDelayed(startDrag, holdMs)
-            }
+    private fun createPill(
+        profile: ClumsyProfile,
+        index: Int,
+        manager: WindowManager,
+    ): Pill {
+        val density = context.resources.displayMetrics.density
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = rectangleDrawable(buttonColor, Color.WHITE, 2)
+        }
 
-            MotionEvent.ACTION_MOVE -> {
-                val layout = params ?: return
-                val view = root ?: return
-                if (dragging) {
-                    val safe = safeBounds()
-                    layout.x = (startX + (event.rawX - downRawX)).toInt()
-                        .coerceIn(safe.left, max(safe.left, safe.right - sizePx))
-                    layout.y = (startY + (event.rawY - downRawY)).toInt()
-                        .coerceIn(safe.top, max(safe.top, safe.bottom - sizePx))
-                    runCatching { windowManager?.updateViewLayout(view, layout) }
-                    moved = true
-                } else if (
-                    abs(event.rawX - downRawX) > dp(12) ||
-                    abs(event.rawY - downRawY) > dp(12)
-                ) {
-                    moved = true
+        val dot = View(context).apply {
+            background = dotDrawable()
+            visibility = View.GONE
+        }
+        val icon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_play)
+            contentDescription = context.getString(R.string.overlay_start)
+        }
+        val label = TextView(context).apply {
+            text = profile.name
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(110)
+        }
+        val timer = TextView(context).apply {
+            textSize = 12f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(timerColor)
+            visibility = View.GONE
+        }
+
+        container.addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+            marginEnd = dp(7)
+        })
+        container.addView(icon, LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+            marginEnd = dp(7)
+        })
+        container.addView(label, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        container.addView(timer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = dp(8) })
+
+        val safe = safeBounds()
+        val saved = OverlayPositions.load(profile.id)
+        val defaultX = (safe.right - dp(240)).coerceAtLeast(safe.left)
+        val defaultY = (safe.top + dp(110) + index * dp(58))
+            .coerceIn(safe.top, max(safe.top, safe.bottom - dp(48)))
+        val x = saved?.first?.coerceIn(safe.left, max(safe.left, safe.right - dp(200))) ?: defaultX
+        val y = saved?.second?.coerceIn(safe.top, max(safe.top, safe.bottom - dp(48))) ?: defaultY
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val layout = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(46),
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+        }
+
+        manager.addView(container, layout)
+        val pill = Pill(profile.id, container, icon, label, timer, dot, layout)
+        container.setOnTouchListener { _, event ->
+            pill.handleTouch(event)
+            true
+        }
+        return pill
+    }
+
+    private inner class Pill(
+        val id: String,
+        val container: LinearLayout,
+        val icon: ImageView,
+        val label: TextView,
+        val timer: TextView,
+        val dot: View,
+        val layout: WindowManager.LayoutParams,
+    ) {
+        var dragging = false
+        var moved = false
+        var tapAllowed = true
+        var runningConfig = false
+        var dimmed = false
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+
+        val startDrag = Runnable {
+            dragging = true
+            container.alpha = 1f
+            refreshRing(true)
+            container.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+
+        fun update(
+            profile: ClumsyProfile,
+            effectRunning: Boolean,
+            isRunningConfig: Boolean,
+            filtering: Boolean,
+            remainingSeconds: Float,
+            tapAllowed: Boolean,
+            running: Boolean,
+        ) {
+            this.tapAllowed = tapAllowed
+            runningConfig = isRunningConfig
+            container.visibility = if (running) View.VISIBLE else View.GONE
+            label.text = profile.name
+            icon.setImageResource(if (isRunningConfig) R.drawable.ic_pause else R.drawable.ic_play)
+            container.contentDescription = context.getString(
+                if (isRunningConfig) R.string.overlay_pause else R.string.overlay_start,
+            )
+            if (isRunningConfig && filtering) {
+                timer.visibility = View.VISIBLE
+                timer.text = context.getString(
+                    R.string.overlay_seconds,
+                    formatSeconds(remainingSeconds),
+                )
+            } else {
+                timer.visibility = View.GONE
+            }
+            dot.visibility = if (isRunningConfig) View.VISIBLE else View.GONE
+            dimmed = effectRunning && !isRunningConfig
+            container.alpha = if (dimmed) 0.45f else 1f
+            refreshRing(dragging)
+        }
+
+        fun applyColors() {
+            refreshRing(dragging)
+            timer.setTextColor(timerColor)
+        }
+
+        private fun refreshRing(drag: Boolean) {
+            container.background = rectangleDrawable(
+                color = buttonColor,
+                strokeColor = if (drag || runningConfig) DRAG_RING else Color.WHITE,
+                strokeWidth = if (drag) 4 else 2,
+            )
+        }
+
+        fun handleTouch(event: MotionEvent) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (!Settings.canDrawOverlays(context)) return
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = layout.x
+                    startY = layout.y
+                    dragging = false
+                    moved = false
                     main.removeCallbacks(startDrag)
+                    val holdMs = (UiSettings.state.value.holdSeconds * 1_000f).toLong()
+                    main.postDelayed(startDrag, holdMs)
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        val safe = safeBounds()
+                        val width = container.width.takeIf { it > 0 } ?: dp(200)
+                        layout.x = (startX + (event.rawX - downRawX)).toInt()
+                            .coerceIn(safe.left, max(safe.left, safe.right - width))
+                        layout.y = (startY + (event.rawY - downRawY)).toInt()
+                            .coerceIn(safe.top, max(safe.top, safe.bottom - container.height))
+                        runCatching { windowManager?.updateViewLayout(container, layout) }
+                        moved = true
+                    } else if (
+                        abs(event.rawX - downRawX) > dp(12) ||
+                        abs(event.rawY - downRawY) > dp(12)
+                    ) {
+                        moved = true
+                        main.removeCallbacks(startDrag)
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    val wasDragging = dragging
+                    main.removeCallbacks(startDrag)
+                    container.alpha = if (dimmed) 0.45f else 1f
+                    dragging = false
+                    refreshRing(false)
+                    if (wasDragging) {
+                        OverlayPositions.save(id, layout.x, layout.y)
+                    } else if (!moved && tapAllowed) {
+                        onToggle(id)
+                    }
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    main.removeCallbacks(startDrag)
+                    container.alpha = if (dimmed) 0.45f else 1f
+                    dragging = false
+                    refreshRing(false)
                 }
             }
-
-            MotionEvent.ACTION_UP -> {
-                val wasDragging = dragging
-                handlerCleanup()
-                root?.alpha = 1f
-                refreshRing(false)
-                dragging = false
-                if (!wasDragging && !moved) onToggle()
-            }
-
-            MotionEvent.ACTION_CANCEL -> {
-                handlerCleanup()
-                root?.alpha = 1f
-                refreshRing(false)
-                dragging = false
-            }
         }
     }
 
-    private fun handlerCleanup() {
-        main.removeCallbacks(startDrag)
-        dragging = false
-    }
-
-    private fun refreshRing(active: Boolean) {
-        root?.background = circleDrawable(
-            color = buttonColor,
-            strokeColor = if (active) DRAG_RING else Color.WHITE,
-            strokeWidth = if (active) 4 else 2,
-        )
-    }
-
-    private fun circleDrawable(
+    private fun rectangleDrawable(
         color: Int,
-        strokeColor: Int = Color.WHITE,
-        strokeWidth: Int = 2,
+        strokeColor: Int,
+        strokeWidth: Int,
     ): GradientDrawable =
         GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
             setColor(color)
             setStroke(dp(strokeWidth), strokeColor)
+        }
+
+    private fun dotDrawable(): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(DRAG_RING)
         }
 
     @Suppress("DEPRECATION")
@@ -294,9 +373,12 @@ class OverlayController(
             )
         }
         val display = context.resources.displayMetrics
-        val statusBar = systemBarHeight("status_bar_height")
-        val navBar = systemBarHeight("navigation_bar_height")
-        return Rect(0, statusBar, display.widthPixels, display.heightPixels - navBar)
+        return Rect(
+            0,
+            systemBarHeight("status_bar_height"),
+            display.widthPixels,
+            display.heightPixels - systemBarHeight("navigation_bar_height"),
+        )
     }
 
     private fun systemBarHeight(name: String): Int {

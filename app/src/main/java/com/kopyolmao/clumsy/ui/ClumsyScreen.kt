@@ -1,9 +1,11 @@
 package com.kopyolmao.clumsy.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.net.VpnService
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -259,11 +261,22 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
 
         Card {
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                Text(
-                    text = stringResource(R.string.configurations),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.configurations),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "${configs.profiles.size} / ${ClumsySettings.MAX_PROFILES}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (!canEdit) {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -272,6 +285,12 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.config_overlay_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(12.dp))
 
                 Row(
@@ -309,7 +328,7 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     TextButton(
                         onClick = { ClumsySettings.addProfile() },
-                        enabled = canEdit,
+                        enabled = canEdit && configs.profiles.size < ClumsySettings.MAX_PROFILES,
                     ) {
                         Text(stringResource(R.string.add_config))
                     }
@@ -517,6 +536,11 @@ private fun overlayPermissionIntent(context: android.content.Context): Intent =
         android.net.Uri.parse("package:${context.packageName}"),
     )
 
+private fun batteryOptimizationIntent(context: Context): Intent =
+    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(
+        Uri.parse("package:${context.packageName}"),
+    )
+
 private val DELAY_INPUT = Regex("""^\d{0,3}([.,]\d{0,2})?""")
 
 private fun formatDelayInput(value: Float): String =
@@ -602,8 +626,20 @@ private fun SettingsScreen(
     onOpenDrawer: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val ui by UiSettings.state.collectAsState()
     var holdText by remember { mutableStateOf(formatDelayInput(ui.holdSeconds)) }
+    val powerManager = remember { context.getSystemService(PowerManager::class.java) }
+    var batteryIgnored by remember {
+        mutableStateOf(
+            powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true,
+        )
+    }
+    val batteryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        batteryIgnored = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
 
     Column(
         modifier = Modifier
@@ -622,6 +658,45 @@ private fun SettingsScreen(
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
         )
+
+        Card {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    text = stringResource(R.string.battery_optimization),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.battery_optimization_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                if (batteryIgnored) {
+                    Text(
+                        text = stringResource(R.string.battery_optimization_disabled),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                batteryLauncher.launch(batteryOptimizationIntent(context))
+                            }.onFailure {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.battery_optimization_disable))
+                    }
+                }
+            }
+        }
 
         Text(
             text = stringResource(R.string.button_color),

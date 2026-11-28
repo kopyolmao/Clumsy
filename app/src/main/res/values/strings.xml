@@ -28,9 +28,13 @@
     <string name="stop_vpn">Stop Clumsy</string>
     <string name="pause_action">Pause</string>
     <string name="resume_action">Play</string>
-    <string name="floating_hint">Use the floating Play button to start packet loss. Pause skips the countdown.</string>
+    <string name="floating_hint">Tap a config button to start. Only one config runs at a time;
+        hold a button to move it.</string>
     <string name="configurations">Configurations</string>
-    <string name="config_locked">Stop the VPN to edit or switch configurations.</string>
+    <string name="config_overlay_hint">Each config gets a floating rectangle. Hold one to move it;
+        only one can run at a time.</string>
+    <string name="config_locked">Stop the VPN to edit. Use the floating config buttons to switch
+        while running.</string>
     <string name="add_config">Add</string>
     <string name="rename_config">Rename</string>
     <string name="delete_config">Delete</string>
@@ -63,6 +67,11 @@
         a floating bubble.\n\nGitHub: github.com/kopyolmao</string>
     <string name="version_label">Version %1$s</string>
     <string name="close">Close</string>
+    <string name="battery_optimization">Battery optimization</string>
+    <string name="battery_optimization_desc">Exempt Clumsy from battery optimizations so Android
+        keeps the VPN and floating buttons alive in the background.</string>
+    <string name="battery_optimization_disable">Disable battery optimization</string>
+    <string name="battery_optimization_disabled">Battery optimization is disabled for Clumsy.</string>
     <string name="client_loss">Client-side packet loss</string>
     <string name="server_loss">Server-side packet loss</string>
     <string name="loss_value">%1$d%%</string>

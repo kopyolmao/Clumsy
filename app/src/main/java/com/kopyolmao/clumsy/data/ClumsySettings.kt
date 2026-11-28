@@ -38,6 +38,8 @@ data class ClumsyConfigs(
 /** Named profiles plus the selected one, persisted as JSON in SharedPreferences. */
 object ClumsySettings {
 
+    const val MAX_PROFILES = 5
+
     private const val PREFS = "clumsy_settings"
     private const val KEY_STATE = "configs_json"
     private const val KEY_LEGACY_CLIENT = "client_loss"
@@ -68,6 +70,7 @@ object ClumsySettings {
 
     fun addProfile(name: String? = null) {
         val current = _state.value
+        if (current.profiles.size >= MAX_PROFILES) return
         val base = name?.trim().takeUnless { it.isNullOrEmpty() } ?: "Config ${current.profiles.size + 1}"
         val created = ClumsyProfile(
             name = uniqueName(base, current.profiles),
@@ -171,6 +174,7 @@ object ClumsySettings {
         val profiles = mutableListOf<ClumsyProfile>()
         val ids = mutableSetOf<String>()
         for (index in 0 until array.length()) {
+            if (profiles.size >= MAX_PROFILES) break
             val item = array.optJSONObject(index) ?: continue
             val id = item.optString("id").takeIf { it.isNotBlank() && ids.add(it) }
                 ?: UUID.randomUUID().toString().also { ids.add(it) }

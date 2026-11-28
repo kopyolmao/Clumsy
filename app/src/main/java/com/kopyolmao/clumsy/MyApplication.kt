@@ -18,6 +18,7 @@ package com.kopyolmao.clumsy
 
 import android.app.Application
 import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.data.OverlayPositions
 import com.kopyolmao.clumsy.data.UiSettings
 import dagger.hilt.android.HiltAndroidApp
 
@@ -27,5 +28,6 @@ class MyApplication : Application() {
         super.onCreate()
         ClumsySettings.init(this)
         UiSettings.init(this)
+        OverlayPositions.init(this)
     }
 }

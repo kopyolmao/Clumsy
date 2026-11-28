@@ -218,10 +218,10 @@ class TunnelEngine(
     private companion object {
         const val TAG = "ClumsyTunnel"
         const val HEADROOM = 80
-        const val WRITE_QUEUE_SIZE = 1024
-        const val MAX_TCP_SESSIONS = 512
-        const val MAX_UDP_SESSIONS = 256
-        const val TCP_IDLE_TIMEOUT_MS = 300_000L
-        const val HOUSEKEEPING_INTERVAL_MS = 5_000L
+        const val WRITE_QUEUE_SIZE = 512
+        const val MAX_TCP_SESSIONS = 256
+        const val MAX_UDP_SESSIONS = 128
+        const val TCP_IDLE_TIMEOUT_MS = 120_000L
+        const val HOUSEKEEPING_INTERVAL_MS = 10_000L
     }
 }

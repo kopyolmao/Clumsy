@@ -1,0 +1,46 @@
+<!--
+  ~ Copyright (C) 2022 The Android Open Source Project
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<resources>
+    <string name="app_name">Clumsy</string>
+
+    <string name="screen_subtitle">Packet loss and pause simulator for the whole device</string>
+    <string name="status_stopped">VPN off</string>
+    <string name="status_running">Running</string>
+    <string name="status_paused">Paused · resuming in %1$d s</string>
+    <string name="status_error">Error: %1$s</string>
+    <string name="start_vpn">Start Clumsy</string>
+    <string name="stop_vpn">Stop Clumsy</string>
+    <string name="pause_action">Pause</string>
+    <string name="resume_action">Play</string>
+    <string name="client_loss">Client-side packet loss</string>
+    <string name="server_loss">Server-side packet loss</string>
+    <string name="loss_value">%1$d%%</string>
+    <string name="resume_delay">Resume delay</string>
+    <string name="resume_delay_hint">Seconds</string>
+    <string name="overlay_permission_title">Floating control</string>
+    <string name="overlay_permission_body">Allow drawing over other apps to keep the play/pause button
+        visible while Clumsy runs in the background.</string>
+    <string name="overlay_permission_granted">Overlay permission granted</string>
+    <string name="overlay_permission_grant">Grant overlay permission</string>
+    <string name="overlay_pause">Pause packet flow</string>
+    <string name="overlay_resume">Resume packet flow</string>
+    <string name="overlay_seconds">%1$d s</string>
+    <string name="vpn_permission_denied">VPN permission denied</string>
+    <string name="overlay_permission_required">Grant overlay permission first</string>
+    <string name="notification_channel">Clumsy tunnel</string>
+    <string name="notification_stop">Stop</string>
+</resources>

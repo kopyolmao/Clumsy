@@ -1,0 +1,353 @@
+package com.kopyolmao.clumsy.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.kopyolmao.clumsy.MainActivity
+import com.kopyolmao.clumsy.R
+import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.overlay.OverlayController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.DatagramSocket
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Foreground VpnService running the Clumsy packet gate and the floating control. */
+class ClumsyVpnService : VpnService() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val starting = AtomicBoolean(false)
+
+    @Volatile
+    private var engine: TunnelEngine? = null
+
+    @Volatile
+    private var overlay: OverlayController? = null
+    private var countdownJob: Job? = null
+    private var settingsJob: Job? = null
+
+    private val protector = object : SocketProtector {
+        override fun protect(socket: Socket): Boolean = this@ClumsyVpnService.protect(socket)
+        override fun protect(socket: DatagramSocket): Boolean = this@ClumsyVpnService.protect(socket)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        ClumsySettings.init(this)
+        ensureChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopTunnel()
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE_PAUSE -> togglePause()
+            else -> startTunnel()
+        }
+        return START_STICKY
+    }
+
+    override fun onRevoke() {
+        Log.i(TAG, "VPN permission revoked")
+        stopTunnel()
+    }
+
+    override fun onDestroy() {
+        stopTunnel()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ start
+
+    private fun startTunnel() {
+        if (engine != null || !starting.compareAndSet(false, true)) return
+
+        ClumsySettings.init(this)
+        enterForeground()
+        scope.launch {
+            try {
+                val config = ClumsySettings.config.value
+                ClumsyRuntime.gate.clientLossPercent = config.clientLossPercent
+                ClumsyRuntime.gate.serverLossPercent = config.serverLossPercent
+                ClumsyRuntime.gate.paused = false
+
+                val tun = try {
+                    buildTunInterface()
+                } catch (e: Exception) {
+                    fail(e.message ?: "VPN setup failed")
+                    return@launch
+                }
+                // Stop was pressed while establish() was running.
+                if (!starting.get()) {
+                    runCatching { tun.close() }
+                    return@launch
+                }
+
+                engine = TunnelEngine(tun, MTU, ClumsyRuntime.gate, protector).also { it.start() }
+                ClumsyRuntime.onStarted()
+
+                withContext(Dispatchers.Main) {
+                    val controller = OverlayController(this@ClumsyVpnService) {
+                        togglePause()
+                    }
+                    overlay = controller
+                    controller.show()
+                    controller.render(
+                        ClumsyRuntime.state.value.running,
+                        ClumsyRuntime.state.value.paused,
+                        ClumsyRuntime.state.value.remainingSeconds,
+                    )
+                }
+                render()
+                watchSettings()
+                Log.i(TAG, "Tunnel established")
+            } finally {
+                starting.set(false)
+            }
+        }
+    }
+
+    private fun buildTunInterface(): ParcelFileDescriptor {
+        val builder = Builder()
+            .setSession("Clumsy")
+            .setMtu(MTU)
+            .addAddress(TUN_ADDRESS, TUN_PREFIX)
+            .addDnsServer(DNS_SERVER)
+            .setBlocking(true)
+            .setConfigureIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+
+        // The engine only speaks IPv4. Sending IPv6 into the tunnel and dropping it
+        // prevents apps from leaking v6 traffic around the filter.
+        runCatching {
+            builder.addAddress(TUN_ADDRESS_V6, TUN_PREFIX_V6)
+            builder.addRoute("::", 0)
+        }
+        builder.addRoute("0.0.0.0", 0)
+        runCatching { builder.addDisallowedApplication(packageName) }
+
+        return builder.establish() ?: error("System refused the VPN interface")
+    }
+
+    private fun watchSettings() {
+        settingsJob?.cancel()
+        settingsJob = scope.launch {
+            ClumsySettings.config.collect { config ->
+                ClumsyRuntime.gate.clientLossPercent = config.clientLossPercent
+                ClumsyRuntime.gate.serverLossPercent = config.serverLossPercent
+                render()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- pause / play
+
+    private fun togglePause() {
+        if (engine == null) return
+        if (ClumsyRuntime.gate.paused) resumeNow() else pause()
+    }
+
+    private fun pause() {
+        if (engine == null || ClumsyRuntime.gate.paused) return
+        val seconds = ClumsySettings.config.value.resumeDelaySeconds
+        ClumsyRuntime.onPaused(seconds)
+        render()
+
+        countdownJob?.cancel()
+        countdownJob = scope.launch {
+            var remaining = seconds
+            while (remaining > 0) {
+                ClumsyRuntime.onCountdownTick(remaining)
+                render()
+                delay(1_000)
+                remaining--
+            }
+            // Auto-resume: close the gate again and switch the overlay back to Play.
+            countdownJob = null
+            ClumsyRuntime.onResumed()
+            render()
+        }
+    }
+
+    private fun resumeNow() {
+        countdownJob?.cancel()
+        countdownJob = null
+        ClumsyRuntime.onResumed()
+        render()
+    }
+
+    // ------------------------------------------------------------------- stop
+
+    private fun stopTunnel() {
+        countdownJob?.cancel()
+        countdownJob = null
+        settingsJob?.cancel()
+        settingsJob = null
+        starting.set(false)
+
+        engine?.stop()
+        engine = null
+
+        overlay?.remove()
+        overlay = null
+
+        ClumsyRuntime.onStopped()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun fail(message: String) {
+        Log.w(TAG, message)
+        engine?.stop()
+        engine = null
+        overlay?.remove()
+        overlay = null
+        ClumsyRuntime.onError(message)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    // -------------------------------------------------------------- notification
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply { setShowBadge(false) }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun enterForeground() {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
+    }
+
+    private fun buildNotification(): Notification {
+        val state = ClumsyRuntime.state.value
+        val config = ClumsySettings.config.value
+        val text = when {
+            state.paused -> getString(R.string.status_paused, state.remainingSeconds)
+            state.running -> getString(R.string.loss_value, config.clientLossPercent) +
+                " / " + getString(R.string.loss_value, config.serverLossPercent)
+            else -> getString(R.string.status_stopped)
+        }
+
+        val toggleIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, ClumsyVpnService::class.java).setAction(ACTION_TOGGLE_PAUSE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, ClumsyVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            3,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(if (state.paused) R.drawable.ic_pause else R.drawable.ic_play)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setSilent(true)
+            .addAction(
+                0,
+                getString(if (state.paused) R.string.resume_action else R.string.pause_action),
+                toggleIntent,
+            )
+            .addAction(0, getString(R.string.notification_stop), stopIntent)
+            .build()
+    }
+
+    private fun updateNotification() {
+        if (engine == null) return
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
+    private fun render() {
+        val state = ClumsyRuntime.state.value
+        overlay?.render(state.running, state.paused, state.remainingSeconds)
+        updateNotification()
+    }
+
+    companion object {
+        private const val TAG = "ClumsyVpn"
+        private const val CHANNEL_ID = "clumsy_tunnel"
+        private const val NOTIFICATION_ID = 1001
+        private const val MTU = 1500
+        private const val TUN_ADDRESS = "10.215.173.1"
+        private const val TUN_PREFIX = 24
+        private const val TUN_ADDRESS_V6 = "fd00:1:fd00:1:fd00:1:fd00:1"
+        private const val TUN_PREFIX_V6 = 64
+        private const val DNS_SERVER = "1.1.1.1"
+
+        const val ACTION_START = "com.kopyolmao.clumsy.action.START"
+        const val ACTION_STOP = "com.kopyolmao.clumsy.action.STOP"
+        const val ACTION_TOGGLE_PAUSE = "com.kopyolmao.clumsy.action.TOGGLE_PAUSE"
+
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ClumsyVpnService::class.java).setAction(ACTION_START),
+            )
+        }
+
+        fun stop(context: Context) {
+            context.startService(
+                Intent(context, ClumsyVpnService::class.java).setAction(ACTION_STOP),
+            )
+        }
+
+        fun togglePause(context: Context) {
+            context.startService(
+                Intent(context, ClumsyVpnService::class.java).setAction(ACTION_TOGGLE_PAUSE),
+            )
+        }
+    }
+}

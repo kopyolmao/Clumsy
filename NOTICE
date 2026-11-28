@@ -1,0 +1,10 @@
+Clumsy
+======
+
+This product includes software adapted from FreeProxy
+(https://github.com/xVanTuring/free-proxy), Copyright xVanTuring,
+licensed under the Apache License, Version 2.0.
+
+The TUN/TCP/UDP userspace stack under app/src/main/java/com/kopyolmao/clumsy/vpn
+is derived from that project and has been modified for direct connections,
+packet-loss gating and pause support.

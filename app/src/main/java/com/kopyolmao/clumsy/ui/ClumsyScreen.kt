@@ -2,10 +2,15 @@ package com.kopyolmao.clumsy.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,31 +20,41 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,13 +63,16 @@ import androidx.compose.ui.unit.dp
 import com.kopyolmao.clumsy.R
 import com.kopyolmao.clumsy.data.ClumsyProfile
 import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.data.OverlaySettings
+import com.kopyolmao.clumsy.data.UiSettings
 import com.kopyolmao.clumsy.vpn.ClumsyRuntime
 import com.kopyolmao.clumsy.vpn.ClumsyVpnService
 import com.kopyolmao.clumsy.vpn.formatSeconds
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun ClumsyScreen() {
+private fun ClumsyHome(onOpenDrawer: () -> Unit) {
     val context = LocalContext.current
     val configs by ClumsySettings.state.collectAsState()
     val runtime by ClumsyRuntime.state.collectAsState()
@@ -137,11 +155,16 @@ fun ClumsyScreen() {
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onOpenDrawer) {
+                Text("☰")
+            }
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        }
         Text(
             text = stringResource(R.string.screen_subtitle),
             style = MaterialTheme.typography.bodyMedium,
@@ -494,3 +517,234 @@ private val DELAY_INPUT = Regex("""^\d{0,3}([.,]\d{0,2})?""")
 
 private fun formatDelayInput(value: Float): String =
     if (value == value.toInt().toFloat()) value.toInt().toString() else value.toString()
+
+private enum class AppScreen { Home, Settings }
+
+@Composable
+fun ClumsyScreen() {
+    val context = LocalContext.current
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var screen by remember { mutableStateOf(AppScreen.Home) }
+    var aboutOpen by remember { mutableStateOf(false) }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+                Spacer(Modifier.height(16.dp))
+                NavigationDrawerItem(
+                    label = { Text(stringResource(R.string.settings)) },
+                    selected = screen == AppScreen.Settings,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        screen = AppScreen.Settings
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(stringResource(R.string.about)) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        aboutOpen = true
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(stringResource(R.string.developer)) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/kopyolmao"),
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+        },
+    ) {
+        when (screen) {
+            AppScreen.Home -> ClumsyHome(
+                onOpenDrawer = { scope.launch { drawerState.open() } },
+            )
+            AppScreen.Settings -> SettingsScreen(
+                onOpenDrawer = { scope.launch { drawerState.open() } },
+                onBack = { screen = AppScreen.Home },
+            )
+        }
+    }
+
+    if (aboutOpen) {
+        AboutDialog(onDismiss = { aboutOpen = false })
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    onOpenDrawer: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val ui by UiSettings.state.collectAsState()
+    var holdText by remember { mutableStateOf(formatDelayInput(ui.holdSeconds)) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onOpenDrawer) { Text("☰") }
+            TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+        }
+        Text(
+            text = stringResource(R.string.settings),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+
+        Text(
+            text = stringResource(R.string.button_color),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        ColorChoices(
+            selected = ui.buttonColor,
+            colors = BUTTON_COLORS,
+            onSelect = UiSettings::updateButtonColor,
+        )
+
+        Text(
+            text = stringResource(R.string.timer_color),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        ColorChoices(
+            selected = ui.timerColor,
+            colors = TIMER_COLORS,
+            onSelect = UiSettings::updateTimerColor,
+        )
+
+        Text(
+            text = stringResource(R.string.hold_to_move),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        OutlinedTextField(
+            value = holdText,
+            onValueChange = { input ->
+                if (input.matches(DELAY_INPUT)) {
+                    holdText = input
+                    input.replace(',', '.').toFloatOrNull()?.let {
+                        if (it in OverlaySettings.MIN_HOLD_SECONDS..OverlaySettings.MAX_HOLD_SECONDS) {
+                            UiSettings.updateHoldSeconds(it)
+                        }
+                    }
+                }
+            },
+            label = { Text(stringResource(R.string.hold_seconds)) },
+            singleLine = true,
+            supportingText = { Text("0.5 – 30 s") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.width(180.dp),
+        )
+        Text(
+            text = stringResource(
+                R.string.hold_help,
+                formatDelayInput(ui.holdSeconds),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ColorChoices(
+    selected: Int,
+    colors: List<Int>,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        colors.forEach { color ->
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(color))
+                    .border(
+                        width = if (color == selected) 3.dp else 1.dp,
+                        color = if (color == selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        },
+                        shape = CircleShape,
+                    )
+                    .clickable { onSelect(color) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.about_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.about_body))
+                Text(stringResource(R.string.version_label, version))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
+    )
+}
+
+private val BUTTON_COLORS = listOf(
+    0xCC161616.toInt(),
+    0xCC0D47A1.toInt(),
+    0xCC1B5E20.toInt(),
+    0xCC4A148C.toInt(),
+    0xCCB71C1C.toInt(),
+    0xCCE65100.toInt(),
+    0xCC004D40.toInt(),
+    0xCC37474F.toInt(),
+)
+
+private val TIMER_COLORS = listOf(
+    0xFFFFEB3B.toInt(),
+    0xFFFFFFFF.toInt(),
+    0xFF69F0AE.toInt(),
+    0xFFFFAB40.toInt(),
+    0xFFFF4081.toInt(),
+    0xFF40C4FF.toInt(),
+    0xFFB388FF.toInt(),
+    0xFFFFD180.toInt(),
+)

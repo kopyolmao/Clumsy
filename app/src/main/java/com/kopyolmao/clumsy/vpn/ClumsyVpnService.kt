@@ -19,6 +19,7 @@ import com.kopyolmao.clumsy.ui.MainActivity
 import com.kopyolmao.clumsy.R
 import com.kopyolmao.clumsy.data.ClumsyProfile
 import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.data.UiSettings
 import com.kopyolmao.clumsy.overlay.OverlayController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,7 @@ class ClumsyVpnService : VpnService() {
     private var overlay: OverlayController? = null
     private var countdownJob: Job? = null
     private var settingsJob: Job? = null
+    private var uiJob: Job? = null
 
     private val protector = object : SocketProtector {
         override fun protect(socket: Socket): Boolean = this@ClumsyVpnService.protect(socket)
@@ -55,6 +57,7 @@ class ClumsyVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         ClumsySettings.init(this)
+        UiSettings.init(this)
         ensureChannel()
     }
 
@@ -117,6 +120,10 @@ class ClumsyVpnService : VpnService() {
                     }
                     overlay = controller
                     controller.show()
+                    controller.applyColors(
+                        UiSettings.state.value.buttonColor,
+                        UiSettings.state.value.timerColor,
+                    )
                     controller.render(
                         ClumsyRuntime.state.value.running,
                         ClumsyRuntime.state.value.filtering,
@@ -126,6 +133,7 @@ class ClumsyVpnService : VpnService() {
                 }
                 render()
                 watchSettings()
+                watchUiSettings()
                 Log.i(TAG, "Tunnel established")
             } finally {
                 starting.set(false)
@@ -168,6 +176,15 @@ class ClumsyVpnService : VpnService() {
                 ClumsyRuntime.gate.clientLossPercent = configs.active.clientLossPercent
                 ClumsyRuntime.gate.serverLossPercent = configs.active.serverLossPercent
                 render()
+            }
+        }
+    }
+
+    private fun watchUiSettings() {
+        uiJob?.cancel()
+        uiJob = scope.launch {
+            UiSettings.state.collect { settings ->
+                overlay?.applyColors(settings.buttonColor, settings.timerColor)
             }
         }
     }
@@ -236,6 +253,8 @@ class ClumsyVpnService : VpnService() {
         countdownJob = null
         settingsJob?.cancel()
         settingsJob = null
+        uiJob?.cancel()
+        uiJob = null
         starting.set(false)
 
         engine?.stop()

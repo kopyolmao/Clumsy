@@ -18,6 +18,7 @@ package com.kopyolmao.clumsy
 
 import android.app.Application
 import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.data.UiSettings
 import dagger.hilt.android.HiltAndroidApp
 
 @HiltAndroidApp
@@ -25,5 +26,6 @@ class MyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ClumsySettings.init(this)
+        UiSettings.init(this)
     }
 }

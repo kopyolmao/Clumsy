@@ -12,6 +12,9 @@ background.
 - Configurable loss duration in seconds, decimals included (for example `1.8`).
 - Optional **Delete client packets after timer**: when the countdown ends, all outbound
   traffic is blocked until Pause is pressed.
+- Floating bubble shows the countdown inside the circle; tap to play/pause, hold for the
+  configured time (default 2 s) to drag it, release to lock it in place.
+- Settings drawer: About, Developer notkopyo link, button/timer colors, hold duration.
 - Play/pause overlay button on top of other apps (`SYSTEM_ALERT_WINDOW`), hosted by a
   foreground `VpnService`. There is no in-app play button.
 - Turning the VPN on applies no loss. Press **Play** on the floating button to start

@@ -87,7 +87,8 @@
     <string name="mode_reorder">Out of order</string>
     <string name="mode_duplicate">Duplicate</string>
     <string name="mode_tamper">Tamper</string>
-    <string name="effect_lag">Delay</string>
+    <string name="effect_client_lag">Client-side delay</string>
+    <string name="effect_server_lag">Server-side delay</string>
     <string name="effect_throttle">Bandwidth</string>
     <string name="effect_reorder">Reorder chance</string>
     <string name="effect_duplicate">Duplicate chance</string>

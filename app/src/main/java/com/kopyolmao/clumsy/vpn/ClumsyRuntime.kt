@@ -20,7 +20,10 @@ class TrafficGate {
     var serverLossPercent: Int = 0
 
     @Volatile
-    var lagMs: Int = 200
+    var clientLagMs: Int = 200
+
+    @Volatile
+    var serverLagMs: Int = 200
 
     @Volatile
     var throttleKbps: Int = 128

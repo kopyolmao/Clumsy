@@ -31,7 +31,8 @@ data class ClumsyProfile(
     val resumeDelaySeconds: Float = DEFAULT_RESUME_DELAY,
     val deleteClientAfterTimer: Boolean = false,
     val showInOverlay: Boolean = true,
-    val lagMs: Int = 200,
+    val clientLagMs: Int = 200,
+    val serverLagMs: Int = 200,
     val throttleKbps: Int = 128,
     val reorderPercent: Int = 10,
     val duplicatePercent: Int = 10,
@@ -40,7 +41,7 @@ data class ClumsyProfile(
     companion object {
         const val MAX_RESUME_DELAY = 300f
         const val MIN_RESUME_DELAY = 0.1f
-        const val MIN_LAG_MS = 10
+        const val MIN_LAG_MS = 0
         const val MAX_LAG_MS = 2_000
         const val MIN_THROTTLE_KBPS = 8
         const val MAX_THROTTLE_KBPS = 8_192
@@ -100,7 +101,8 @@ object ClumsySettings {
             resumeDelaySeconds = current.active.resumeDelaySeconds,
             deleteClientAfterTimer = current.active.deleteClientAfterTimer,
             showInOverlay = true,
-            lagMs = current.active.lagMs,
+            clientLagMs = current.active.clientLagMs,
+            serverLagMs = current.active.serverLagMs,
             throttleKbps = current.active.throttleKbps,
             reorderPercent = current.active.reorderPercent,
             duplicatePercent = current.active.duplicatePercent,
@@ -147,7 +149,14 @@ object ClumsySettings {
                     ClumsyProfile.MIN_RESUME_DELAY,
                     ClumsyProfile.MAX_RESUME_DELAY,
                 ),
-                lagMs = it.lagMs.coerceIn(ClumsyProfile.MIN_LAG_MS, ClumsyProfile.MAX_LAG_MS),
+                clientLagMs = it.clientLagMs.coerceIn(
+                    ClumsyProfile.MIN_LAG_MS,
+                    ClumsyProfile.MAX_LAG_MS,
+                ),
+                serverLagMs = it.serverLagMs.coerceIn(
+                    ClumsyProfile.MIN_LAG_MS,
+                    ClumsyProfile.MAX_LAG_MS,
+                ),
                 throttleKbps = it.throttleKbps.coerceIn(
                     ClumsyProfile.MIN_THROTTLE_KBPS,
                     ClumsyProfile.MAX_THROTTLE_KBPS,
@@ -180,7 +189,8 @@ object ClumsySettings {
                     .put("resumeDelaySeconds", profile.resumeDelaySeconds.toDouble())
                     .put("deleteClientAfterTimer", profile.deleteClientAfterTimer)
                     .put("showInOverlay", profile.showInOverlay)
-                    .put("lagMs", profile.lagMs)
+                    .put("clientLagMs", profile.clientLagMs)
+                    .put("serverLagMs", profile.serverLagMs)
                     .put("throttleKbps", profile.throttleKbps)
                     .put("reorderPercent", profile.reorderPercent)
                     .put("duplicatePercent", profile.duplicatePercent)
@@ -233,7 +243,9 @@ object ClumsySettings {
                     .coerceIn(ClumsyProfile.MIN_RESUME_DELAY, ClumsyProfile.MAX_RESUME_DELAY),
                 deleteClientAfterTimer = item.optBoolean("deleteClientAfterTimer", false),
                 showInOverlay = item.optBoolean("showInOverlay", true),
-                lagMs = item.optInt("lagMs", 200)
+                clientLagMs = item.optInt("clientLagMs", item.optInt("lagMs", 200))
+                    .coerceIn(ClumsyProfile.MIN_LAG_MS, ClumsyProfile.MAX_LAG_MS),
+                serverLagMs = item.optInt("serverLagMs", item.optInt("lagMs", 200))
                     .coerceIn(ClumsyProfile.MIN_LAG_MS, ClumsyProfile.MAX_LAG_MS),
                 throttleKbps = item.optInt("throttleKbps", 128).coerceIn(
                     ClumsyProfile.MIN_THROTTLE_KBPS,

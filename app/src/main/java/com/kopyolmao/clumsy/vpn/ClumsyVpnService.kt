@@ -19,6 +19,7 @@ import com.kopyolmao.clumsy.ui.MainActivity
 import com.kopyolmao.clumsy.R
 import com.kopyolmao.clumsy.data.ClumsyProfile
 import com.kopyolmao.clumsy.data.ClumsySettings
+import com.kopyolmao.clumsy.data.EffectMode
 import com.kopyolmao.clumsy.data.OverlayPositions
 import com.kopyolmao.clumsy.data.UiSettings
 import com.kopyolmao.clumsy.overlay.OverlayController
@@ -178,7 +179,8 @@ class ClumsyVpnService : VpnService() {
         ClumsyRuntime.gate.mode = profile.mode
         ClumsyRuntime.gate.clientLossPercent = profile.clientLossPercent
         ClumsyRuntime.gate.serverLossPercent = profile.serverLossPercent
-        ClumsyRuntime.gate.lagMs = profile.lagMs
+        ClumsyRuntime.gate.clientLagMs = profile.clientLagMs
+        ClumsyRuntime.gate.serverLagMs = profile.serverLagMs
         ClumsyRuntime.gate.throttleKbps = profile.throttleKbps
         ClumsyRuntime.gate.reorderPercent = profile.reorderPercent
         ClumsyRuntime.gate.duplicatePercent = profile.duplicatePercent
@@ -242,7 +244,7 @@ class ClumsyVpnService : VpnService() {
                 delay(COUNTDOWN_TICK_MS)
             }
             countdownJob = null
-            if (profile.deleteClientAfterTimer) {
+            if (profile.mode != EffectMode.DROP && profile.deleteClientAfterTimer) {
                 ClumsyRuntime.onClientBlocked()
                 render()
             } else {

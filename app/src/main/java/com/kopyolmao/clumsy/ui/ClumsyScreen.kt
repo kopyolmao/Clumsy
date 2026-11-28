@@ -467,14 +467,24 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
                 )
             }
 
-            EffectMode.LAG -> EffectSlider(
-                title = stringResource(R.string.effect_lag),
-                value = profile.lagMs,
-                range = ClumsyProfile.MIN_LAG_MS.toFloat()..ClumsyProfile.MAX_LAG_MS.toFloat(),
-                unit = stringResource(R.string.unit_ms),
-                enabled = canEdit,
-                onChange = { ClumsySettings.updateActive { p -> p.copy(lagMs = it) } },
-            )
+            EffectMode.LAG -> {
+                EffectSlider(
+                    title = stringResource(R.string.effect_client_lag),
+                    value = profile.clientLagMs,
+                    range = ClumsyProfile.MIN_LAG_MS.toFloat()..ClumsyProfile.MAX_LAG_MS.toFloat(),
+                    unit = stringResource(R.string.unit_ms),
+                    enabled = canEdit,
+                    onChange = { ClumsySettings.updateActive { p -> p.copy(clientLagMs = it) } },
+                )
+                EffectSlider(
+                    title = stringResource(R.string.effect_server_lag),
+                    value = profile.serverLagMs,
+                    range = ClumsyProfile.MIN_LAG_MS.toFloat()..ClumsyProfile.MAX_LAG_MS.toFloat(),
+                    unit = stringResource(R.string.unit_ms),
+                    enabled = canEdit,
+                    onChange = { ClumsySettings.updateActive { p -> p.copy(serverLagMs = it) } },
+                )
+            }
 
             EffectMode.THROTTLE -> EffectSlider(
                 title = stringResource(R.string.effect_throttle),
@@ -513,29 +523,33 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.delete_client_after_timer),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = stringResource(R.string.delete_client_after_timer_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (profile.mode != EffectMode.DROP) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.delete_client_after_timer),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.delete_client_after_timer_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = profile.deleteClientAfterTimer,
+                    enabled = canEdit,
+                    onCheckedChange = { checked ->
+                        ClumsySettings.updateActive { p ->
+                            p.copy(deleteClientAfterTimer = checked)
+                        }
+                    },
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = profile.deleteClientAfterTimer,
-                enabled = canEdit,
-                onCheckedChange = {
-                    ClumsySettings.updateActive { p -> p.copy(deleteClientAfterTimer = it) }
-                },
-            )
         }
 
         Column {

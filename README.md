@@ -52,7 +52,8 @@ GitHub Actions builds the APK and runs local/instrumented tests.
 
 - **Drop**: packets are discarded permanently. TCP may recover through retransmission;
   UDP datagrams are gone.
-- **Lag**: packets are held for the configured delay, then forwarded.
+- **Lag**: every packet is held for the configured client/server delay, then forwarded.
+  Nothing is dropped by this mode.
 - **Throttle**: packets are paced to the configured KB/s in both directions.
 - **Out of order**: a percentage of packets is delayed by a random amount, so they overtake
   later packets.

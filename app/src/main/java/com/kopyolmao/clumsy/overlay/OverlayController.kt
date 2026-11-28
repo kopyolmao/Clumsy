@@ -218,9 +218,9 @@ class OverlayController(
             }
 
             MotionEvent.ACTION_UP -> {
+                val wasDragging = dragging
                 handlerCleanup()
                 root?.alpha = 1f
-                val wasDragging = dragging
                 dragging = false
                 if (!wasDragging && !moved) onToggle()
             }

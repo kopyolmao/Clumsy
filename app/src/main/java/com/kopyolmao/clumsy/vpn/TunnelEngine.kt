@@ -385,7 +385,7 @@ class TunnelEngine(
         const val WRITE_QUEUE_SIZE = 2_048
         const val MAX_TCP_SESSIONS = 256
         const val MAX_UDP_SESSIONS = 256
-        const val TCP_IDLE_TIMEOUT_MS = 120_000L
+        const val TCP_IDLE_TIMEOUT_MS = 600_000L
         const val HOUSEKEEPING_INTERVAL_MS = 10_000L
         const val MAX_DELAYED_PACKETS = 2_048
     }

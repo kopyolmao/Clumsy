@@ -41,6 +41,10 @@ class ClumsyVpnService : VpnService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val starting = AtomicBoolean(false)
+    private val engineLock = Any()
+
+    @Volatile
+    private var serviceStarted = false
 
     @Volatile
     private var engine: TunnelEngine? = null
@@ -90,47 +94,66 @@ class ClumsyVpnService : VpnService() {
     // ------------------------------------------------------------------ start
 
     private fun startTunnel() {
-        if (engine != null || !starting.compareAndSet(false, true)) return
+        if (serviceStarted) return
+        serviceStarted = true
 
         ClumsySettings.init(this)
+        ClumsyRuntime.onStarted()
         enterForeground()
         scope.launch {
-            try {
-                val profile = ClumsySettings.activeProfile
-                applyProfileToGate(profile)
-                ClumsyRuntime.gate.filtering = false
-                ClumsyRuntime.gate.blockClient = false
+            withContext(Dispatchers.Main) {
+                val controller = OverlayController(this@ClumsyVpnService) { profileId ->
+                    toggleProfile(profileId)
+                }
+                overlay = controller
+                controller.show()
+                controller.applyColors(
+                    UiSettings.state.value.buttonColor,
+                    UiSettings.state.value.timerColor,
+                )
+            }
+            render()
+            watchSettings()
+            watchUiSettings()
+            Log.i(TAG, "Service ready; tunnel will start on Play")
+        }
+    }
 
+    /**
+     * The VPN interface exists only while a simulation runs. Idle traffic therefore
+     * never passes through the userspace stack and stays completely normal.
+     */
+    private fun startSimulation(profile: ClumsyProfile) {
+        if (!starting.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                applyProfileToGate(profile)
                 val tun = try {
                     buildTunInterface()
                 } catch (e: Exception) {
-                    fail(e.message ?: "VPN setup failed")
+                    ClumsyRuntime.onEffectError(e.message ?: "VPN setup failed")
+                    render()
                     return@launch
                 }
-                // Stop was pressed while establish() was running.
-                if (!starting.get()) {
+                if (!serviceStarted) {
                     runCatching { tun.close() }
                     return@launch
                 }
-
-                engine = TunnelEngine(tun, MTU, ClumsyRuntime.gate, protector).also { it.start() }
-                ClumsyRuntime.onStarted()
-
-                withContext(Dispatchers.Main) {
-                    val controller = OverlayController(this@ClumsyVpnService) { profileId ->
-                        toggleProfile(profileId)
+                val started = synchronized(engineLock) {
+                    if (!serviceStarted) {
+                        false
+                    } else {
+                        engine = TunnelEngine(tun, MTU, ClumsyRuntime.gate, protector)
+                            .also { it.start() }
+                        true
                     }
-                    overlay = controller
-                    controller.show()
-                    controller.applyColors(
-                        UiSettings.state.value.buttonColor,
-                        UiSettings.state.value.timerColor,
-                    )
                 }
-                render()
-                watchSettings()
-                watchUiSettings()
-                Log.i(TAG, "Tunnel established")
+                if (!started) {
+                    runCatching { tun.close() }
+                    return@launch
+                }
+                startFiltering(profile)
+                Log.i(TAG, "Tunnel established for ${profile.name}")
             } finally {
                 starting.set(false)
             }
@@ -201,7 +224,6 @@ class ClumsyVpnService : VpnService() {
 
     /** One config at a time. Tapping a different button while active does nothing. */
     private fun toggleProfile(profileId: String) {
-        if (engine == null) return
         val configs = ClumsySettings.state.value
         val selected = configs.active
         val effectRunning = ClumsyRuntime.gate.filtering || ClumsyRuntime.gate.blockClient
@@ -210,15 +232,16 @@ class ClumsyVpnService : VpnService() {
             if (profileId == selected.id) stopFiltering()
             return
         }
+        if (engine != null || starting.get()) return
 
         val profile = configs.profiles.firstOrNull { it.id == profileId } ?: return
         if (profile.id != selected.id) ClumsySettings.selectProfile(profile.id)
-        applyProfileToGate(profile)
-        startFiltering(profile)
+        startSimulation(profile)
     }
 
     /** Play: start dropping packets and start the countdown at the same time. */
     private fun startFiltering(profile: ClumsyProfile) {
+        if (!serviceStarted) return
         val seconds = profile.resumeDelaySeconds
         ClumsyRuntime.onFilteringStarted(seconds)
         render()
@@ -259,12 +282,21 @@ class ClumsyVpnService : VpnService() {
         countdownJob?.cancel()
         countdownJob = null
         ClumsyRuntime.onFilteringStopped()
+        closeEngine()
         render()
+    }
+
+    private fun closeEngine() {
+        synchronized(engineLock) {
+            engine?.stop()
+            engine = null
+        }
     }
 
     // ------------------------------------------------------------------- stop
 
     private fun stopTunnel() {
+        serviceStarted = false
         countdownJob?.cancel()
         countdownJob = null
         settingsJob?.cancel()
@@ -273,24 +305,12 @@ class ClumsyVpnService : VpnService() {
         uiJob = null
         starting.set(false)
 
-        engine?.stop()
-        engine = null
+        closeEngine()
 
         overlay?.remove()
         overlay = null
 
         ClumsyRuntime.onStopped()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    private fun fail(message: String) {
-        Log.w(TAG, message)
-        engine?.stop()
-        engine = null
-        overlay?.remove()
-        overlay = null
-        ClumsyRuntime.onError(message)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -348,14 +368,12 @@ class ClumsyVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val actionLabel =
-            if (state.filtering || state.blockingClient) R.string.pause_action else R.string.resume_action
+        val active = state.filtering || state.blockingClient
+        val actionLabel = if (active) R.string.pause_action else R.string.resume_action
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(
-                if (state.filtering || state.blockingClient) R.drawable.ic_pause else R.drawable.ic_play,
-            )
+            .setSmallIcon(if (active) R.drawable.ic_pause else R.drawable.ic_play)
             .setContentTitle(
-                if (state.running) {
+                if (active) {
                     "${getString(R.string.app_name)} · ${ClumsySettings.activeProfile.name}"
                 } else {
                     getString(R.string.app_name)
@@ -375,7 +393,7 @@ class ClumsyVpnService : VpnService() {
     }
 
     private fun updateNotification() {
-        if (engine == null) return
+        if (!serviceStarted) return
         runCatching {
             getSystemService(NotificationManager::class.java)
                 ?.notify(NOTIFICATION_ID, buildNotification())

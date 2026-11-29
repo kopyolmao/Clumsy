@@ -34,10 +34,11 @@ background.
 ## Use
 
 1. Install and open the app.
-2. Grant the overlay permission (required so the floating button can stay visible).
-3. Press **Start Clumsy** and accept the system VPN prompt.
-4. Adjust client/server loss and the resume delay while the tunnel is running.
-5. Use the floating button (or the notification actions) to pause and resume.
+2. Grant the overlay permission.
+3. Press **Start Clumsy** and accept the VPN prompt.
+4. Tap a floating config button to start a simulation. The VPN interface exists only while a
+   simulation runs, so idle traffic stays on the normal network.
+5. Press Pause / wait for the timer to return to normal.
 
 ## Build
 

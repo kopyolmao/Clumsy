@@ -83,7 +83,7 @@ private fun ClumsyHome(onOpenDrawer: () -> Unit) {
     val configs by ClumsySettings.state.collectAsState()
     val runtime by ClumsyRuntime.state.collectAsState()
     val profile = configs.active
-    val canEdit = !runtime.running
+    val canEdit = !runtime.filtering && !runtime.blockingClient
 
     var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var delayText by remember(profile.id) {

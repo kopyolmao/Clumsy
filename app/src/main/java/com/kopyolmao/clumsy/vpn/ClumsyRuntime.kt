@@ -99,6 +99,18 @@ object ClumsyRuntime {
             filtering = true,
             blockingClient = false,
             remainingSeconds = remainingSeconds,
+            error = null,
+        )
+    }
+
+    fun onEffectError(message: String) {
+        gate.filtering = false
+        gate.blockClient = false
+        _state.value = _state.value.copy(
+            filtering = false,
+            blockingClient = false,
+            remainingSeconds = 0f,
+            error = message,
         )
     }
 

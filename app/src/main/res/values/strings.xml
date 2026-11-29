@@ -20,7 +20,7 @@
     <string name="screen_subtitle">Press Play on the floating button to drop packets for the
         configured duration. Pause skips the countdown.</string>
     <string name="status_stopped">VPN off</string>
-    <string name="status_running">Running · no packet loss</string>
+    <string name="status_running">Ready · tap a floating config</string>
     <string name="status_filtering">Simulation running · %1$s s left</string>
     <string name="status_blocking_client">Client packets deleted · press Pause to restore</string>
     <string name="status_error">Error: %1$s</string>
@@ -28,16 +28,16 @@
     <string name="stop_vpn">Stop Clumsy</string>
     <string name="pause_action">Pause</string>
     <string name="resume_action">Play</string>
-    <string name="floating_hint">Tap a config button to start. Only one config runs at a time;
-        hold a button to move it.</string>
+    <string name="floating_hint">Tap a config button to start. The VPN exists only while a
+        simulation runs. Hold a button to move it.</string>
     <string name="configurations">Configurations</string>
     <string name="config_overlay_hint">Each enabled config gets a floating rectangle. Hold one
         to move it; only one can run at a time.</string>
     <string name="show_in_floating">Show in floating controls</string>
     <string name="show_in_floating_desc">Give this config its own floating play button.</string>
     <string name="show_in_floating_last">At least one config must stay visible in the floating controls.</string>
-    <string name="config_locked">Stop the VPN to edit. Use the floating config buttons to switch
-        while running.</string>
+    <string name="config_locked">A simulation is running. Use the floating Pause button to return
+        to normal traffic before editing.</string>
     <string name="add_config">Add</string>
     <string name="rename_config">Rename</string>
     <string name="delete_config">Delete</string>

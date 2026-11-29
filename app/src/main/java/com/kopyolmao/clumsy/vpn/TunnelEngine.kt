@@ -310,26 +310,17 @@ class TunnelEngine(
 
     private fun scheduleLagInbound(packet: ByteArray, length: Int, delayMs: Int) {
         if (delayMs <= 0) {
-            putWrite(packet.copyOf(length))
+            enqueueNow(packet, length)
             return
         }
         val copy = packet.copyOf(length)
         inboundDelayExecutor.schedule(
             {
-                if (running.get()) putWrite(copy)
+                if (running.get()) enqueueNow(copy, length)
             },
             delayMs.toLong(),
             TimeUnit.MILLISECONDS,
         )
-    }
-
-    /** Lag must not drop, even when the writer is temporarily behind. */
-    private fun putWrite(packet: ByteArray) {
-        try {
-            writeQueue.put(packet)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
     }
 
     private fun scheduleInbound(packet: ByteArray, length: Int, delayMs: Int) {
@@ -350,8 +341,11 @@ class TunnelEngine(
     }
 
     private fun offerWrite(packet: ByteArray) {
-        if (!writeQueue.offer(packet)) {
-            Log.w(TAG, "TUN write queue full, dropping a packet")
+        try {
+            // Blocking put applies backpressure instead of silently losing server packets.
+            writeQueue.put(packet)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
     }
 

@@ -62,7 +62,7 @@ GitHub Actions builds the APK and runs local/instrumented tests.
 
 ## Limits
 
-- IPv4 only. IPv6 is captured and dropped to avoid leaks.
+- IPv6 is not captured by the tunnel; it uses the underlying network directly.
 - ICMP and fragmented IPv4 packets are not forwarded.
 - The whole device is routed; per-app routing is not implemented.
 - Packet loss is applied above the kernel TCP stack, so TCP recovers through normal

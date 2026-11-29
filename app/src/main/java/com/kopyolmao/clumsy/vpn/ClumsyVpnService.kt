@@ -143,6 +143,7 @@ class ClumsyVpnService : VpnService() {
             .setMtu(MTU)
             .addAddress(TUN_ADDRESS, TUN_PREFIX)
             .addDnsServer(DNS_SERVER)
+            .addDnsServer(DNS_SERVER_ALT)
             .setBlocking(true)
             .setConfigureIntent(
                 PendingIntent.getActivity(
@@ -153,12 +154,8 @@ class ClumsyVpnService : VpnService() {
                 ),
             )
 
-        // The engine only speaks IPv4. Sending IPv6 into the tunnel and dropping it
-        // prevents apps from leaking v6 traffic around the filter.
-        runCatching {
-            builder.addAddress(TUN_ADDRESS_V6, TUN_PREFIX_V6)
-            builder.addRoute("::", 0)
-        }
+        // Old builds blackholed IPv6; that makes dual-stack apps look unstable. Only
+        // capture IPv4 so IPv6 uses the underlying network normally.
         builder.addRoute("0.0.0.0", 0)
         runCatching { builder.addDisallowedApplication(packageName) }
 
@@ -411,9 +408,8 @@ class ClumsyVpnService : VpnService() {
         private const val MTU = 1500
         private const val TUN_ADDRESS = "10.215.173.1"
         private const val TUN_PREFIX = 24
-        private const val TUN_ADDRESS_V6 = "fd00:1:fd00:1:fd00:1:fd00:1"
-        private const val TUN_PREFIX_V6 = 64
         private const val DNS_SERVER = "1.1.1.1"
+        private const val DNS_SERVER_ALT = "8.8.8.8"
 
         const val ACTION_START = "com.kopyolmao.clumsy.action.START"
         const val ACTION_STOP = "com.kopyolmao.clumsy.action.STOP"

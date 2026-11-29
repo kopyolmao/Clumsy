@@ -11,10 +11,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** One UDP four-tuple forwarded through a protected, connected datagram socket. */
+/** One UDP four-tuple forwarded through a protected, unconnected datagram socket. */
 class UdpSession(
     private val key: SessionKey,
     private val scope: CoroutineScope,
@@ -23,6 +24,8 @@ class UdpSession(
     private val tun: TunWriter,
     private val onFinished: (SessionKey) -> Unit,
 ) {
+
+    private val destination = InetSocketAddress(key.destIp.toInetAddress(), key.destPort)
 
     private val closed = AtomicBoolean(false)
     private val lock = Any()
@@ -40,7 +43,7 @@ class UdpSession(
         lastActivity = SystemClock.elapsedRealtime()
         val active = ensureSocket() ?: return
         try {
-            active.send(DatagramPacket(payload, payload.size))
+            active.send(DatagramPacket(payload, payload.size, destination))
         } catch (e: Exception) {
             Log.d(TAG, "UDP send failed $key: ${e.message}")
             finish()
@@ -64,13 +67,7 @@ class UdpSession(
                 return null
             }
             runCatching { created.receiveBufferSize = 1 shl 20 }
-            try {
-                created.connect(InetSocketAddress(key.destIp.toInetAddress(), key.destPort))
-            } catch (e: Exception) {
-                created.close()
-                finish()
-                return null
-            }
+            // Deliberately unconnected: some UDP servers reply from a different source port.
             socket = created
             scope.launch(ioDispatcher) { receiveLoop(created) }
             return created
@@ -86,7 +83,7 @@ class UdpSession(
                 active.receive(packet)
                 lastActivity = SystemClock.elapsedRealtime()
                 if (packet.length <= 0) continue
-                writeBackToTun(buffer, packet.length)
+                writeBackToTun(buffer, packet.length, packet.address, packet.port)
             }
         } catch (e: Exception) {
             if (!closed.get()) Log.d(TAG, "UDP receive ended $key: ${e.message}")
@@ -95,12 +92,19 @@ class UdpSession(
         }
     }
 
-    private fun writeBackToTun(payload: ByteArray, length: Int) {
+    private fun writeBackToTun(
+        payload: ByteArray,
+        length: Int,
+        sourceAddress: InetAddress?,
+        sourcePort: Int,
+    ) {
+        val sourceIp = sourceAddress?.toIpv4Int() ?: key.destIp
+        val source = if (sourcePort in 1..65535) sourcePort else key.destPort
         val output = ByteArray(28 + length)
         val size = PacketBuilder.writeUdp(
             output = output,
-            sourceIp = key.destIp,
-            sourcePort = key.destPort,
+            sourceIp = sourceIp,
+            sourcePort = source,
             destIp = key.sourceIp,
             destPort = key.sourcePort,
             payload = payload,
@@ -108,6 +112,15 @@ class UdpSession(
             payloadLength = length,
         )
         tun.enqueue(output, size)
+    }
+
+    private fun InetAddress.toIpv4Int(): Int? {
+        val bytes = address
+        if (bytes.size != 4) return null
+        return ((bytes[0].toInt() and 0xFF) shl 24) or
+            ((bytes[1].toInt() and 0xFF) shl 16) or
+            ((bytes[2].toInt() and 0xFF) shl 8) or
+            (bytes[3].toInt() and 0xFF)
     }
 
     fun finish() {
@@ -119,8 +132,8 @@ class UdpSession(
     private companion object {
         const val TAG = "ClumsyUdp"
         const val DNS_PORT = 53
-        const val DNS_IDLE_MS = 15_000L
+        const val DNS_IDLE_MS = 30_000L
         const val MAX_DATAGRAM = 65507
-        const val UDP_IDLE_MS = 60_000L
+        const val UDP_IDLE_MS = 300_000L
     }
 }

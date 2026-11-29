@@ -35,6 +35,7 @@ class TcpSession(
     private val directClient: DirectClient,
     private val tun: TunWriter,
     mtu: Int,
+    private val retransmitTimeoutMs: () -> Long,
     private val onFinished: (SessionKey) -> Unit,
 ) {
 
@@ -264,7 +265,7 @@ class TcpSession(
 
                 lock.wait(WINDOW_POLL_MS)
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastRetransmit >= RETRANSMIT_TIMEOUT_MS) {
+                if (now - lastRetransmit >= retransmitTimeoutMs()) {
                     retransmitUnacknowledged()
                     lastRetransmit = now
                 }
@@ -280,7 +281,7 @@ class TcpSession(
     private fun startRetransmitLoop() {
         retransmitJob = scope.launch(ioDispatcher) {
             while (isActive && !closed.get()) {
-                delay(RETRANSMIT_TIMEOUT_MS)
+                delay(retransmitTimeoutMs())
                 synchronized(lock) {
                     if (state == State.ESTABLISHED) retransmitUnacknowledged()
                 }
@@ -410,7 +411,6 @@ class TcpSession(
         const val RECEIVE_WINDOW = 65535
         const val MAX_INFLIGHT = 65535
         const val UPSTREAM_QUEUE_SIZE = 64
-        const val RETRANSMIT_TIMEOUT_MS = 400L
         const val WINDOW_POLL_MS = 100L
     }
 }

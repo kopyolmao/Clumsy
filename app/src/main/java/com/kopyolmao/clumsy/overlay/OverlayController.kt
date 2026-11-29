@@ -218,6 +218,8 @@ class OverlayController(
         var tapAllowed = true
         var runningConfig = false
         var dimmed = false
+        var lastRingDrag = false
+        var lastRingRunning = false
         var downRawX = 0f
         var downRawY = 0f
         var startX = 0
@@ -243,32 +245,43 @@ class OverlayController(
             this.tapAllowed = tapAllowed
             runningConfig = isRunningConfig
             container.visibility = if (running && visible) View.VISIBLE else View.GONE
-            label.text = profile.name
-            icon.setImageResource(if (isRunningConfig) R.drawable.ic_pause else R.drawable.ic_play)
+            if (label.text.toString() != profile.name) label.text = profile.name
+            val iconRes = if (isRunningConfig) R.drawable.ic_pause else R.drawable.ic_play
+            if (icon.tag != iconRes) {
+                icon.setImageResource(iconRes)
+                icon.tag = iconRes
+            }
             container.contentDescription = context.getString(
                 if (isRunningConfig) R.string.overlay_pause else R.string.overlay_start,
             )
             if (isRunningConfig && filtering) {
-                timer.visibility = View.VISIBLE
-                timer.text = context.getString(
+                val text = context.getString(
                     R.string.overlay_seconds,
                     formatSeconds(remainingSeconds),
                 )
-            } else {
+                if (timer.visibility != View.VISIBLE || timer.text.toString() != text) {
+                    timer.visibility = View.VISIBLE
+                    timer.text = text
+                }
+            } else if (timer.visibility != View.GONE) {
                 timer.visibility = View.GONE
             }
             dot.visibility = if (isRunningConfig) View.VISIBLE else View.GONE
             dimmed = effectRunning && !isRunningConfig
-            container.alpha = if (dimmed) 0.45f else 1f
+            val alpha = if (dimmed) 0.45f else 1f
+            if (container.alpha != alpha) container.alpha = alpha
             refreshRing(dragging)
         }
 
         fun applyColors() {
-            refreshRing(dragging)
+            refreshRing(dragging, force = true)
             timer.setTextColor(timerColor)
         }
 
-        private fun refreshRing(drag: Boolean) {
+        private fun refreshRing(drag: Boolean, force: Boolean = false) {
+            if (!force && drag == lastRingDrag && runningConfig == lastRingRunning) return
+            lastRingDrag = drag
+            lastRingRunning = runningConfig
             container.background = rectangleDrawable(
                 color = buttonColor,
                 strokeColor = if (drag || runningConfig) DRAG_RING else Color.WHITE,

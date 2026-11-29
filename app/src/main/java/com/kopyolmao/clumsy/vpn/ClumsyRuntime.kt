@@ -56,6 +56,14 @@ class TrafficGate {
         !filtering ||
             mode != EffectMode.DROP ||
             ThreadLocalRandom.current().nextInt(100) >= serverLossPercent
+
+    /** Do not retransmit faster than the artificial round trip. */
+    fun tcpRetransmitTimeoutMs(): Long =
+        if (filtering && mode == EffectMode.LAG) {
+            (clientLagMs + serverLagMs + 500L).coerceAtLeast(400L)
+        } else {
+            400L
+        }
 }
 
 data class ClumsyRuntimeState(

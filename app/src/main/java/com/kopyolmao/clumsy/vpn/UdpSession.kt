@@ -63,6 +63,7 @@ class UdpSession(
                 finish()
                 return null
             }
+            runCatching { created.receiveBufferSize = 1 shl 20 }
             try {
                 created.connect(InetSocketAddress(key.destIp.toInetAddress(), key.destPort))
             } catch (e: Exception) {

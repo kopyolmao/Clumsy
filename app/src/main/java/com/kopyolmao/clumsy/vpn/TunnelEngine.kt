@@ -53,7 +53,11 @@ class TunnelEngine(
 
     private val delayExecutor: ScheduledExecutorService =
         Executors.newSingleThreadScheduledExecutor { runnable ->
-            Thread(runnable, "clumsy-delay").apply { isDaemon = true }
+            Thread(runnable, "clumsy-delay-out").apply { isDaemon = true }
+        }
+    private val inboundDelayExecutor: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "clumsy-delay-in").apply { isDaemon = true }
         }
     private val throttle = TokenBucket()
     private val delayedPackets = AtomicInteger()
@@ -82,6 +86,7 @@ class TunnelEngine(
         readerThread?.interrupt()
         writerThread?.interrupt()
         delayExecutor.shutdownNow()
+        inboundDelayExecutor.shutdownNow()
         executor.shutdownNow()
         runCatching { tunInterface.close() }
     }
@@ -142,6 +147,7 @@ class TunnelEngine(
             directClient = directClient,
             tun = this,
             mtu = mtu,
+            retransmitTimeoutMs = { gate.tcpRetransmitTimeoutMs() },
             onFinished = { tcpSessions.remove(it) },
         )
         val raced = tcpSessions.putIfAbsent(key, session)
@@ -181,9 +187,8 @@ class TunnelEngine(
         }
         when (gate.mode) {
             EffectMode.LAG -> {
-                // Lag only delays: no packet is discarded here.
-                sleepThread(gate.clientLagMs)
-                dispatch(buffer, length)
+                // Lag only delays: queue each packet independently, never discard.
+                scheduleLagOutbound(buffer, length, gate.clientLagMs)
             }
             EffectMode.REORDER -> {
                 if (chance(gate.reorderPercent)) {
@@ -236,15 +241,6 @@ class TunnelEngine(
     private fun chance(percent: Int): Boolean =
         percent > 0 && (percent >= 100 || ThreadLocalRandom.current().nextInt(100) < percent)
 
-    private fun sleepThread(delayMs: Int) {
-        if (delayMs <= 0) return
-        try {
-            Thread.sleep(delayMs.toLong())
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
-    }
-
     private fun sendReset(key: SessionKey, tcp: TcpHeader) {
         val buffer = ByteArray(40)
         val payloadEnd = if (tcp.isSyn) 1 else 0
@@ -271,7 +267,7 @@ class TunnelEngine(
             return
         }
         when (gate.mode) {
-            EffectMode.LAG -> enqueueLag(packet, length)
+            EffectMode.LAG -> scheduleLagInbound(packet, length, gate.serverLagMs)
             EffectMode.REORDER -> {
                 if (chance(gate.reorderPercent)) {
                     scheduleInbound(packet, length, 50 + ThreadLocalRandom.current().nextInt(200))
@@ -296,11 +292,41 @@ class TunnelEngine(
         offerWrite(packet.copyOf(length))
     }
 
-    /** Lag never drops; block the producer if the queue is full instead of using offer(). */
-    private fun enqueueLag(packet: ByteArray, length: Int) {
+    /** Per-packet lag: no global blocking and no cap-based drops. */
+    private fun scheduleLagOutbound(buffer: ByteArray, length: Int, delayMs: Int) {
+        if (delayMs <= 0) {
+            dispatch(buffer, length)
+            return
+        }
+        val copy = buffer.copyOf(length)
+        delayExecutor.schedule(
+            {
+                if (running.get()) dispatch(copy, length)
+            },
+            delayMs.toLong(),
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun scheduleLagInbound(packet: ByteArray, length: Int, delayMs: Int) {
+        if (delayMs <= 0) {
+            putWrite(packet.copyOf(length))
+            return
+        }
         val copy = packet.copyOf(length)
+        inboundDelayExecutor.schedule(
+            {
+                if (running.get()) putWrite(copy)
+            },
+            delayMs.toLong(),
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    /** Lag must not drop, even when the writer is temporarily behind. */
+    private fun putWrite(packet: ByteArray) {
         try {
-            writeQueue.put(copy)
+            writeQueue.put(packet)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
@@ -310,7 +336,7 @@ class TunnelEngine(
         if (delayedPackets.get() >= MAX_DELAYED_PACKETS) return
         val copy = packet.copyOf(length)
         delayedPackets.incrementAndGet()
-        delayExecutor.schedule(
+        inboundDelayExecutor.schedule(
             {
                 try {
                     if (running.get()) offerWrite(copy)
@@ -334,9 +360,7 @@ class TunnelEngine(
         try {
             while (running.get()) {
                 val packet = writeQueue.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                if (gate.filtering && gate.mode == EffectMode.LAG) {
-                    sleepThread(gate.serverLagMs)
-                } else if (gate.filtering && gate.mode == EffectMode.THROTTLE) {
+                if (gate.filtering && gate.mode == EffectMode.THROTTLE) {
                     throttle.await(packet.size, gate.throttleKbps)
                 }
                 output.write(packet)
@@ -364,9 +388,9 @@ class TunnelEngine(
     private companion object {
         const val TAG = "ClumsyTunnel"
         const val HEADROOM = 80
-        const val WRITE_QUEUE_SIZE = 512
+        const val WRITE_QUEUE_SIZE = 2_048
         const val MAX_TCP_SESSIONS = 256
-        const val MAX_UDP_SESSIONS = 128
+        const val MAX_UDP_SESSIONS = 256
         const val TCP_IDLE_TIMEOUT_MS = 120_000L
         const val HOUSEKEEPING_INTERVAL_MS = 10_000L
         const val MAX_DELAYED_PACKETS = 2_048
